@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Delivery Trace Ordering** (trace-affecting): `BasicNetwork` and `SimNetwork` now append the `deliver` event *before* invoking the receive handler, so a reply sent from a handler follows its cause in `seq` order. Capsules recorded from scenarios whose handlers send replies will no longer replay bit-identically and should be regenerated.
+- **Crashed Node Ran One More Event**: when chaos crashed a node during a step, that step's already-popped event for the node still ran. `Scheduler.cancelNode` now also cancels the in-flight event, and `run()` skips it.
+- **Falsy Async Rejections**: a continuation rejecting with `undefined`/`null`/`0`/`""` no longer passes silently as `ok`.
+- **PRNG State Masking**: `Rng.setState()` checks for the all-zero state *after* 64-bit masking (e.g. `[2n ** 64n, 0n, 0n, 0n]` is now rejected).
+- **Strict-Mode Timer Clearing**: guarded `clearTimeout`/`clearInterval` forward non-sim handles to the real functions, so timers created before the guards were installed can still be cleared.
+- **`chronos check` False Positives/Negatives**: method calls such as `env.setTimeout(` are no longer flagged, and the self-exemption list matches Chronos's own files by absolute path instead of skipping any user file named `scheduler.ts`, `real.ts`, etc.
+- **`chronos explain`**: the custom provider reads its key from `LLM_API_KEY` (not `LLM_BASE_URL`), and a keyless endpoint no longer sends a placeholder `dummy` key — so keyless plain-http LAN servers are reachable and receive no `authorization` header.
+- **`chronos stats` / `chronos trace`**: `timeout` results are shown as truncated rather than OK; removed timer counters that no trace event ever populated.
+- **`chronos export`**: unknown `--format` values are rejected; invariant-violation rows keep the invariant name (new `name` CSV column); `--output=` values containing `=` are preserved.
+- **Path Confinement**: names that merely start with `..` (e.g. `..foo.json`) are no longer treated as parent-directory escapes.
+
+---
+
 ## [0.3.0] - 2026-09-30
 
 ### Added

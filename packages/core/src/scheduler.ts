@@ -81,7 +81,13 @@ export interface SchedulerRunResult {
 export class Scheduler {
   private heap = new MinHeap<SimEvent>(cmp);
   private seqCounter = 0;
-  private asyncError: unknown = null;
+  // A flag, not a truthiness check on the error: `throw undefined` / `throw 0`
+  // are legal rejections and must still fail the run.
+  private hasAsyncError = false;
+  private asyncError: unknown = undefined;
+  // The popped event whose step is in progress — no longer in the heap, so
+  // `cancelNode` must cancel it explicitly (chaos may crash its node in onStep).
+  private current: SimEvent | undefined;
 
   // The clock and rng are exposed for the env/network to read/write.
   constructor(
@@ -131,17 +137,26 @@ export class Scheduler {
       const ev = this.heap.pop()!;
       if (ev.canceled) continue;
       this.clock.advanceTo(ev.time); // time jumps forward
-      opts.onStep?.(ev); // hook for logging
-      const ret = ev.run() as unknown; // user continuation runs (to its next await / completion)
-      if (ret != null && typeof (ret as Promise<unknown>).then === "function") {
-        (ret as Promise<unknown>).catch((err) => {
-          this.asyncError = err;
-        });
+      this.current = ev;
+      try {
+        opts.onStep?.(ev); // hook for logging + chaos (may crash ev's node)
+        if (!ev.canceled) {
+          const ret = ev.run() as unknown; // user continuation runs (to its next await / completion)
+          if (ret != null && typeof (ret as Promise<unknown>).then === "function") {
+            (ret as Promise<unknown>).catch((err: unknown) => {
+              this.hasAsyncError = true;
+              this.asyncError = err;
+            });
+          }
+        }
+      } finally {
+        this.current = undefined;
       }
       await drainMicrotasks(); // let Promise continuations settle (§3.4)
-      if (this.asyncError) {
+      if (this.hasAsyncError) {
         const err = this.asyncError;
-        this.asyncError = null;
+        this.hasAsyncError = false;
+        this.asyncError = undefined;
         throw err;
       }
       opts.onStepEnd?.(ev); // hook for safety-invariant checks
@@ -152,6 +167,7 @@ export class Scheduler {
 
   /** Lazy-cancel all pending events owned by a node (used on crash). */
   cancelNode(nodeId: string): void {
+    if (this.current?.nodeId === nodeId) this.current.canceled = true;
     for (const ev of this.heap) {
       if (ev.nodeId === nodeId) ev.canceled = true;
     }

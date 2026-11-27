@@ -281,3 +281,21 @@ describe("installGuards — restore", () => {
   });
 });
 
+describe("installGuards — clearing real timers", () => {
+  it("clearTimeout/clearInterval still clear real timers created before install", async () => {
+    let fired = 0;
+    const t = setTimeout(() => fired++, 5);
+    const i = setInterval(() => fired++, 5);
+    const { sim } = makeEnv();
+    const guards = installGuards(sim, "route");
+    try {
+      clearTimeout(t);
+      clearInterval(i);
+    } finally {
+      guards.restore();
+    }
+    await new Promise((r) => setTimeout(r, 40));
+    expect(fired).toBe(0);
+  });
+});
+

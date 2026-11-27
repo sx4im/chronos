@@ -81,8 +81,9 @@ export class SimNetwork {
         });
         return;
       }
-      this.o.deliver({ from, to, payload: clonedPayload });
+      // Trace before the handler runs: anything it sends must follow its cause.
       this.o.trace.append(now, { kind: "deliver", from, to, summary });
+      this.o.deliver({ from, to, payload: clonedPayload });
     };
     const meta: ScheduleMeta = { kind: "deliver", nodeId: to, from, to, summary };
     this.o.scheduler.schedule(t + latency, deliver, meta);
@@ -108,8 +109,8 @@ export class SimNetwork {
           });
           return;
         }
-        this.o.deliver({ from, to, payload: dupClonedPayload });
         this.o.trace.append(now, { kind: "deliver", from, to, summary });
+        this.o.deliver({ from, to, payload: dupClonedPayload });
       };
       this.o.scheduler.schedule(t + extra, deliverDup, meta);
     }

@@ -48,4 +48,9 @@ describe("Rng (xoshiro256**)", () => {
     const rng = new Rng(1n);
     expect(() => rng.setState([0n, 0n, 0n, 0n])).toThrow(/all zeros/);
   });
+
+  it("setState rejects a state that is all zeros only after 64-bit masking", () => {
+    const rng = new Rng(1n);
+    expect(() => rng.setState([1n << 64n, 0n, 0n, 0n])).toThrow(/all zeros/);
+  });
 });

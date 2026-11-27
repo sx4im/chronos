@@ -187,4 +187,29 @@ describe("Simulator", () => {
     const result = await sim.settle();
     expect(result).toEqual({ completed: true, steps: 1 });
   });
+
+  it("a node crashed by chaos in a step never runs that step's own event", async () => {
+    // Every step crashes a node; across seeds chaos sometimes picks the node
+    // that owns the event being processed. That node must not run it.
+    for (let seed = 0; seed < 20; seed++) {
+      const sim = new Simulator({
+        seed,
+        nodes: ["a", "b"],
+        chaos: { crashProb: 1, maxCrashFraction: 1 },
+      });
+      const crashedWhenRun: string[][] = [];
+      sim.nodes[0]!.env.setTimeout(() => crashedWhenRun.push([...sim.getWorld().crashedNodes]), 5);
+      await sim.run();
+      for (const crashed of crashedWhenRun) expect(crashed).not.toContain("a");
+    }
+  });
+
+  it("traces a delivery before anything its handler sends", async () => {
+    const sim = new Simulator({ seed: 1, nodes: ["a", "b"] });
+    sim.nodes[1]!.env.net.onReceive((from) => sim.nodes[1]!.env.net.send(from, "pong"));
+    sim.nodes[0]!.env.net.send("b", "ping");
+    await sim.run();
+    const order = sim.trace.events.map((e) => `${e.kind}:${"summary" in e ? e.summary : ""}`);
+    expect(order).toEqual(['send:"ping"', 'deliver:"ping"', 'send:"pong"', 'deliver:"pong"']);
+  });
 });

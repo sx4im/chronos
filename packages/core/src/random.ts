@@ -95,12 +95,13 @@ export class Rng {
   }
 
   setState(s: [bigint, bigint, bigint, bigint]): void {
-    if ((s[0] | s[1] | s[2] | s[3]) === 0n) {
+    const [s0, s1, s2, s3] = s.map((x) => x & MASK64) as [bigint, bigint, bigint, bigint];
+    if ((s0 | s1 | s2 | s3) === 0n) {
       throw new Error("Rng state cannot be all zeros");
     }
-    this.s0 = s[0] & MASK64;
-    this.s1 = s[1] & MASK64;
-    this.s2 = s[2] & MASK64;
-    this.s3 = s[3] & MASK64;
+    this.s0 = s0;
+    this.s1 = s1;
+    this.s2 = s2;
+    this.s3 = s3;
   }
 }

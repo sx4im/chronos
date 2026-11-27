@@ -166,14 +166,19 @@ export function installGuards(env: SimEnv, level: StrictLevel = "route"): Instal
       return handle as unknown as ReturnType<typeof globalThis.setTimeout>;
     }) as unknown as typeof globalThis.setTimeout;
 
-    const clearHandle = ((id: unknown) => {
-      if (id && typeof id === "object" && "cancel" in (id as Record<string, unknown>)) {
-        (id as { cancel: () => void }).cancel();
-      }
-    }) as unknown as typeof globalThis.clearTimeout;
+    // A handle that is not a sim timer was created by the real runtime before
+    // the guards went in; it must still be clearable, or it fires after the run.
+    const isSimHandle = (id: unknown): id is { cancel: () => void } =>
+      !!id && typeof id === "object" && typeof (id as { cancel?: unknown }).cancel === "function";
 
-    globalThis.clearTimeout = clearHandle;
-    globalThis.clearInterval = clearHandle as unknown as typeof globalThis.clearInterval;
+    globalThis.clearTimeout = ((id: unknown) => {
+      if (isSimHandle(id)) id.cancel();
+      else snapshot.clearTimeout(id as Parameters<typeof globalThis.clearTimeout>[0]);
+    }) as typeof globalThis.clearTimeout;
+    globalThis.clearInterval = ((id: unknown) => {
+      if (isSimHandle(id)) id.cancel();
+      else snapshot.clearInterval(id as Parameters<typeof globalThis.clearInterval>[0]);
+    }) as typeof globalThis.clearInterval;
 
     // --- setInterval: env has no recurring primitive → always throw. ---
     globalThis.setInterval = thrown("setInterval") as unknown as typeof globalThis.setInterval;

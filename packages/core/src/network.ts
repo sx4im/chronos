@@ -185,13 +185,14 @@ export class BasicNetwork implements SimNetworkLike {
         });
         return;
       }
-      this.o.deliver({ from, to, payload: clonedPayload });
+      // Trace before the handler runs: anything it sends must follow its cause.
       this.o.trace.append(now, {
         kind: "deliver",
         from,
         to,
         summary,
       });
+      this.o.deliver({ from, to, payload: clonedPayload });
     };
     const meta: ScheduleMeta = {
       kind: "deliver",

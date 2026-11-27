@@ -187,4 +187,24 @@ describe("@sx4im/chronos-net SimNetwork", () => {
     expect(delivers.length).toBe(1);
     expect(delivers[0]!.t).toBeGreaterThanOrEqual(0);
   });
+
+  it("traces each delivery (including duplicates) before its handler's replies", async () => {
+    const sim = new Simulator({
+      seed: 2,
+      nodes: ["a", "b"],
+      netFactory: (ctx) =>
+        new SimNetwork({ ...ctx, config: { minLatency: 1, maxLatency: 5, dropProb: 0, dupProb: 1 } }),
+    });
+    sim.nodes[1]!.env.net.onReceive((from, p) => {
+      if (p === "ping") sim.nodes[1]!.env.net.send(from, "pong");
+    });
+    sim.nodes[0]!.env.net.send("b", "ping");
+    await sim.run();
+    const ev = sim.trace.events;
+    const pingDelivers = ev.filter((e) => e.kind === "deliver" && e.summary === '"ping"');
+    const pongSends = ev.filter((e) => e.kind === "send" && e.summary === '"pong"');
+    expect(pingDelivers.length).toBe(2);
+    expect(pongSends.length).toBe(2);
+    pongSends.forEach((s, i) => expect(s.seq).toBeGreaterThan(pingDelivers[i]!.seq));
+  });
 });

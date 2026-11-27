@@ -187,4 +187,32 @@ describe("Scheduler", () => {
     });
     await expect(scheduler.run()).rejects.toThrow("async failure in continuation");
   });
+
+  it("propagates a falsy async rejection (throw undefined) instead of swallowing it", async () => {
+    const clock = new VirtualClock();
+    const scheduler = new Scheduler(clock, new Rng(1n));
+    scheduler.schedule(1, (async () => {
+      throw undefined;
+    }) as unknown as () => void);
+    let threw = false;
+    try {
+      await scheduler.run();
+    } catch (e) {
+      threw = true;
+      expect(e).toBeUndefined();
+    }
+    expect(threw).toBe(true);
+  });
+
+  it("skips the in-flight event when its node is canceled during onStep", async () => {
+    const clock = new VirtualClock();
+    const scheduler = new Scheduler(clock, new Rng(1n));
+    let ran = false;
+    scheduler.schedule(1, () => {
+      ran = true;
+    }, { nodeId: "a" });
+    const r = await scheduler.run({ onStep: () => scheduler.cancelNode("a") });
+    expect(ran).toBe(false);
+    expect(r.completed).toBe(true);
+  });
 });
