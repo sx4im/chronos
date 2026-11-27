@@ -1,7 +1,8 @@
 // chronos check — static analysis tool for DST (determinism) compliance.
 
 import { readdir, readFile, lstat, stat } from "node:fs/promises";
-import { join, resolve, relative } from "node:path";
+import { dirname, join, resolve, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CHRONOS_VERSION } from "@sx4im/chronos-core";
 import { C, drawBox, renderTopBanner } from "./ui.js";
 
@@ -27,14 +28,26 @@ const IGNORE_DIRS = new Set([
   ".turbo",
 ]);
 
-const IGNORE_FILES = new Set([
-  "scheduler.ts", // owns the blessed setImmediate barrier
-  "real.ts",      // owns real-time bindings
-  "strict.ts",    // installs the guards themselves
-  "check.ts",     // owns the rules themselves
-  "explain.ts",   // CLI harness: real HTTP + abort timeout (not simulated)
-  "open.ts",      // CLI harness: real HTTP server (not simulated)
-]);
+// Chronos's own files that legitimately touch real time, matched by ABSOLUTE
+// path: a basename match would also skip a user's own `scheduler.ts`. Resolved
+// from this module (packages/cli/{src,dist}) to the sibling packages dir.
+const PACKAGES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const IGNORE_FILES = new Set(
+  [
+    "core/src/scheduler.ts", // owns the blessed setImmediate barrier
+    "core/src/real.ts",      // owns real-time bindings
+    "core/src/strict.ts",    // installs the guards themselves
+    "cli/src/check.ts",      // owns the rules themselves
+    "cli/src/explain.ts",    // CLI harness: real HTTP + abort timeout (not simulated)
+    "cli/src/open.ts",       // CLI harness: real HTTP server (not simulated)
+  ].map((p) => resolve(PACKAGES_DIR, p)),
+);
+
+/** A bare or global-object call to a timer function — but not a method call
+ *  such as `env.setTimeout(`, which is the DI-compliant fix being suggested. */
+function timerCall(name: string): RegExp {
+  return new RegExp(String.raw`(?:\b(?:globalThis|window|self|global)\.|(?<![\w$.]))${name}\s*\(`, "g");
+}
 
 // Rule definition
 interface Rule {
@@ -71,32 +84,32 @@ const RULES: Rule[] = [
   },
   {
     name: "setInterval()",
-    regex: /\b(globalThis\.)?setInterval\s*\(/g,
+    regex: timerCall("setInterval"),
     suggestion: "Use recursive env.setTimeout() or scheduled events",
   },
   {
     name: "setTimeout()",
-    regex: /\b(globalThis\.)?setTimeout\s*\(/g,
+    regex: timerCall("setTimeout"),
     suggestion: "Use simulator's clock: env.setTimeout()",
   },
   {
     name: "setImmediate()",
-    regex: /\b(globalThis\.)?setImmediate\s*\(/g,
+    regex: timerCall("setImmediate"),
     suggestion: "Use simulator's clock: env.sleep(0) or env.setTimeout(cb, 0)",
   },
   {
     name: "clearTimeout()",
-    regex: /\b(globalThis\.)?clearTimeout\s*\(/g,
+    regex: timerCall("clearTimeout"),
     suggestion: "Use simulator's timer handle: handle.cancel()",
   },
   {
     name: "clearInterval()",
-    regex: /\b(globalThis\.)?clearInterval\s*\(/g,
+    regex: timerCall("clearInterval"),
     suggestion: "Use simulator's timer handle: handle.cancel()",
   },
   {
     name: "clearImmediate()",
-    regex: /\b(globalThis\.)?clearImmediate\s*\(/g,
+    regex: timerCall("clearImmediate"),
     suggestion: "Use simulator's timer handle: handle.cancel()",
   },
 ];
@@ -129,7 +142,7 @@ async function getFiles(dir: string, depth = 0): Promise<string[]> {
         /\.(ts|tsx|js|jsx|mjs)$/.test(file) &&
         !/\.test\./.test(file) &&
         !/\.spec\./.test(file) &&
-        !IGNORE_FILES.has(file)
+        !IGNORE_FILES.has(path)
       ) {
         results.push(path);
       }

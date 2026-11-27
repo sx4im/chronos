@@ -50,7 +50,7 @@ export const PROVIDERS: ProviderDefinition[] = [
   {
     id: "custom",
     name: "Custom (OpenAI-Compatible)",
-    envKey: "LLM_BASE_URL",
+    envKey: "LLM_API_KEY",
     baseUrl: "http://localhost:8080/v1",
     defaultModel: "custom-model",
     type: "openai",
@@ -127,7 +127,7 @@ function detectEnvironmentProvider(): { provider: ProviderDefinition; key: strin
     const customProv = PROVIDERS.find((p) => p.id === "custom")!;
     return {
       provider: customProv,
-      key: env.CHRONOS_EXPLAIN_KEY || env.LLM_API_KEY || "dummy",
+      key: env.CHRONOS_EXPLAIN_KEY || env.LLM_API_KEY || "",
       model: env.CHRONOS_EXPLAIN_MODEL || env.LLM_MODEL || "default",
       baseUrl: env.CHRONOS_EXPLAIN_BASE_URL || env.LLM_BASE_URL || "",
     };
@@ -153,7 +153,8 @@ async function runInteractivePrompt(): Promise<{ provider: ProviderDefinition; k
 
   let targetBaseUrl = selectedProvider.baseUrl;
   if (selectedProvider.id === "custom") {
-    targetBaseUrl = await inputPrompt("Enter Base Endpoint URL", "http://localhost:8080/v1");
+    const envBaseUrl = process.env.CHRONOS_EXPLAIN_BASE_URL || process.env.LLM_BASE_URL;
+    targetBaseUrl = await inputPrompt("Enter Base Endpoint URL", envBaseUrl || selectedProvider.baseUrl);
   }
 
   const envKeyVal = process.env[selectedProvider.envKey] || (selectedProvider.id === "gemini" ? process.env.GOOGLE_API_KEY : undefined);
@@ -271,7 +272,10 @@ async function executeLLMCall(provider: ProviderDefinition, key: string, model: 
     const res = await fetch(endpoint, {
       method: "POST",
       redirect: "error",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      headers: {
+        "content-type": "application/json",
+        ...(key ? { authorization: `Bearer ${key}` } : {}),
+      },
       body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.2, max_tokens: 600 }),
       signal: ctrl.signal,
     });

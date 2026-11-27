@@ -61,7 +61,7 @@ function formatEvent(ev: TraceEvent): string {
 export function formatTraceLines(trace: Trace): string[] {
   const nodes = trace.nodes.map((n) => paint(safeText(n), C.cyan)).join(", ");
   return [
-    `${paint("seed", C.gray)} ${paint(safeText(trace.seed), C.bold)} | ${paint("nodes", C.gray)} ${nodes} | ${paint(safeText(trace.result), trace.result === "violation" ? C.red : C.green)} | ${trace.events.length} events`,
+    `${paint("seed", C.gray)} ${paint(safeText(trace.seed), C.bold)} | ${paint("nodes", C.gray)} ${nodes} | ${paint(safeText(trace.result), trace.result === "violation" ? C.red : trace.result === "timeout" ? C.yellow : C.green)} | ${trace.events.length} events`,
     ...trace.events.map(formatEvent),
   ];
 }

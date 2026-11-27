@@ -1,6 +1,7 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, relative } from "node:path";
+import { escapesBase } from "./util.js";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -82,7 +83,7 @@ export async function serveInspector(
       const file = join(distDir, rel);
       // Path-traversal guard: the resolved file must stay inside distDir.
       const rel2 = relative(distDir, file);
-      if (rel2.startsWith("..") || rel2 === "") {
+      if (escapesBase(rel2) || rel2 === "") {
         res.writeHead(403, { "content-type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
         res.end("forbidden");
         return;

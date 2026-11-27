@@ -103,12 +103,16 @@ export async function statsCommand(capsulePath: string): Promise<StatsResult> {
     `  ${C.cyan("•")} Seed:            ${C.white(safeText(seed))}`,
     `  ${C.cyan("•")} Nodes:           ${C.white(String(nodes.length))} [${nodes.map((n) => safeText(n)).join(", ")}]`,
     `  ${C.cyan("•")} Steps Budget:    ${C.white(String(maxSteps))}`,
-    `  ${C.cyan("•")} Result Outcome:  ${status === "violation" ? C.rose("✕ Invariant Violation") : C.emerald("✔ OK")}`,
+    `  ${C.cyan("•")} Result Outcome:  ${
+      status === "violation"
+        ? C.rose("✕ Invariant Violation")
+        : status === "timeout"
+          ? C.amber("⧗ Timeout (step budget exhausted — run truncated)")
+          : C.emerald("✔ OK")
+    }`,
     "",
     `${C.bold("Event Breakdown")}:`,
     `  ${C.cyan("•")} Total Events:     ${C.white(String(events.length))}`,
-    `  ${C.cyan("•")} Timers Scheduled: ${C.white(String(counts.timer ?? 0))}`,
-    `  ${C.cyan("•")} Timers Fired:     ${C.white(String(counts.wake ?? 0))}`,
     `  ${C.cyan("•")} Network Sends:    ${C.white(String(counts.send ?? 0))}`,
     `  ${C.cyan("•")} Network Delivers: ${C.white(String(counts.deliver ?? 0))}`,
     `  ${C.cyan("•")} Node Crashes:     ${C.white(String(counts.crash ?? 0))}`,

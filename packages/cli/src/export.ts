@@ -31,6 +31,12 @@ export async function exportCommand(
   }
 
   const format = opts.format ?? "markdown";
+  if (format !== "csv" && format !== "markdown" && format !== "md") {
+    return {
+      exitCode: 2,
+      message: `\n${C.badgeRose(" ERROR ")} Unknown export format ${safeText(format)} (expected markdown, md, or csv)\n`,
+    };
+  }
   const events = capsule.trace.events;
 
   let content = "";
@@ -38,7 +44,7 @@ export async function exportCommand(
 
   if (format === "csv") {
     ext = ".csv";
-    const headers = ["t", "seq", "kind", "nodeId", "from", "to", "summary", "detail"];
+    const headers = ["t", "seq", "kind", "nodeId", "from", "to", "summary", "name", "detail"];
     content += headers.join(",") + "\n";
     for (const ev of events) {
       const row = [
@@ -49,6 +55,7 @@ export async function exportCommand(
         (ev as { from?: string }).from ?? "",
         (ev as { to?: string }).to ?? "",
         (ev as { summary?: string }).summary ?? "",
+        (ev as { name?: string }).name ?? "",
         (ev as { detail?: string }).detail ?? "",
       ];
       content += row.map(escapeCsvCell).join(",") + "\n";
@@ -82,7 +89,7 @@ export async function exportCommand(
         const rendered = groups.map((g) => g.map(escapeMarkdownCell).join(",")).join("] | [");
         desc = `Partition [${rendered}] healAt=${healAt}`;
       } else if (ev.kind === "invariant-violation") {
-        desc = `**VIOLATION** - ${escapeMarkdownCell((ev as { detail?: string }).detail ?? "")}`;
+        desc = `**VIOLATION** ${escapeMarkdownCell(ev.name)} - ${escapeMarkdownCell(ev.detail)}`;
       } else {
         const fallback =
           (ev as { summary?: string }).summary ||

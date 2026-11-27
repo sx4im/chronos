@@ -189,11 +189,11 @@ export async function runCommand(
         if (arg === "-f" || arg === "--format") {
           format = rest[i + 1] as "csv" | "markdown" | "md";
         } else if (arg.startsWith("--format=")) {
-          format = arg.split("=")[1] as "csv" | "markdown" | "md";
+          format = arg.slice("--format=".length) as "csv" | "markdown" | "md";
         } else if (arg === "-o" || arg === "--output") {
           output = rest[i + 1];
         } else if (arg.startsWith("--output=")) {
-          output = arg.split("=")[1];
+          output = arg.slice("--output=".length);
         }
       }
 

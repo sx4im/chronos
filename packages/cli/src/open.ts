@@ -81,7 +81,7 @@ export async function openCommand(
     return {
       exitCode: 0,
       message:
-        `chronos open: the @sx4im/chronos-inspector UI is not built at "${distDir ?? '(unresolved'}".\n` +
+        `chronos open: the @sx4im/chronos-inspector UI is not built at "${distDir ?? "(unresolved)"}".\n` +
         `  Build it with \`pnpm --filter @sx4im/chronos-inspector build\`, then \`chronos open ${capsulePath}\`.\n` +
         `  capsule ready (seed ${seed}): ${capsulePath}`,
     };

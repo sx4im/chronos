@@ -9,7 +9,7 @@
 // so tests don't pollute the repo's `.chronos/`.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,7 @@ import { sweepCommand, sweepSeeds } from "../src/sweep.js";
 import { shrinkCommand } from "../src/shrink.js";
 import { traceCommand } from "../src/trace.js";
 import { openCommand } from "../src/open.js";
-import { explainCommand } from "../src/explain.js";
+import { explainCommand, PROVIDERS } from "../src/explain.js";
 import { statsCommand } from "../src/stats.js";
 import { checkCommand } from "../src/check.js";
 import { exportCommand } from "../src/export.js";
@@ -347,6 +347,33 @@ describe("chronos explain", () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it("calls a keyless plain-http LAN endpoint with no authorization header", async () => {
+    clearKeys();
+    process.env.LLM_BASE_URL = "http://10.0.0.5:11434/v1";
+    const origFetch = globalThis.fetch;
+    let sentHeaders: Record<string, string> = {};
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      sentHeaders = (init?.headers ?? {}) as Record<string, string>;
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof globalThis.fetch;
+    try {
+      const r = await explainCommand(capsulePath);
+      expect(r.exitCode).toBe(0);
+      expect(r.message).not.toContain("refusing");
+      expect(sentHeaders).not.toHaveProperty("authorization");
+    } finally {
+      globalThis.fetch = origFetch;
+      delete process.env.LLM_BASE_URL;
+    }
+  });
+
+  it("the custom provider reads its API key from LLM_API_KEY, not LLM_BASE_URL", () => {
+    expect(PROVIDERS.find((p) => p.id === "custom")?.envKey).toBe("LLM_API_KEY");
+  });
 });
 
 describe("loadScenario", () => {
@@ -630,6 +657,35 @@ describe("chronos check", () => {
     expect(r.message).toContain("Math.random()");
     expect(r.message).toContain("Date.now()");
   });
+
+  it("does not flag DI-compliant env.setTimeout / handle-style method calls", async () => {
+    const tempFile = join(dir, "compliant-file.ts");
+    writeFileSync(
+      tempFile,
+      "env.setTimeout(cb, 10);\nsim.clearTimeout(h);\nawait env.sleep(5);",
+      "utf8",
+    );
+    const r = await checkCommand([tempFile]);
+    expect(r.exitCode).toBe(0);
+  });
+
+  it("still flags bare and globalThis-qualified timer calls", async () => {
+    const tempFile = join(dir, "timer-leak.ts");
+    writeFileSync(tempFile, "setTimeout(cb, 1);\nglobalThis.setInterval(cb, 1);", "utf8");
+    const r = await checkCommand([tempFile]);
+    expect(r.exitCode).toBe(1);
+    expect(r.message).toContain("setTimeout()");
+    expect(r.message).toContain("setInterval()");
+  });
+
+  it("scans a user's own scheduler.ts / real.ts (exemption is Chronos-path only)", async () => {
+    const userDir = join(dir, "user-src");
+    mkdirSync(userDir, { recursive: true });
+    writeFileSync(join(userDir, "scheduler.ts"), "const t = Date.now();", "utf8");
+    const r = await checkCommand([userDir]);
+    expect(r.exitCode).toBe(1);
+    expect(r.message).toContain("scheduler.ts");
+  });
 });
 
 describe("chronos export", () => {
@@ -645,5 +701,29 @@ describe("chronos export", () => {
     const r = await exportCommand(capsulePath, { format: "csv", output: csvFile });
     expect(r.exitCode).toBe(0);
     expect(existsSync(csvFile)).toBe(true);
+  });
+
+  it("keeps the invariant name in CSV and Markdown violation rows", async () => {
+    const cap = await readCapsule(capsulePath);
+    const csvFile = join(dir, "export-name.csv");
+    const mdFile = join(dir, "export-name.md");
+    await exportCommand(capsulePath, { format: "csv", output: csvFile });
+    await exportCommand(capsulePath, { format: "markdown", output: mdFile });
+    const csv = readFileSync(csvFile, "utf8");
+    expect(csv.split("\n")[0]).toBe("t,seq,kind,nodeId,from,to,summary,name,detail");
+    const violationRow = csv.split("\n").find((l) => l.includes("invariant-violation"));
+    expect(violationRow).toContain(cap.invariant.name);
+    expect(readFileSync(mdFile, "utf8")).toMatch(/\*\*VIOLATION\*\* all counts equal/);
+  });
+
+  it("rejects an unknown format instead of silently writing Markdown", async () => {
+    const out = join(dir, "export.xlsx");
+    const r = await exportCommand(capsulePath, {
+      format: "xlsx" as unknown as "csv",
+      output: out,
+    });
+    expect(r.exitCode).toBe(2);
+    expect(r.message).toContain("Unknown export format");
+    expect(existsSync(out)).toBe(false);
   });
 });

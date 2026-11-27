@@ -1,7 +1,7 @@
 // Shared path helpers for the @sx4im/chronos-cli commands.
 
 import { lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { InvalidCapsule } from "@sx4im/chronos-vitest/engine";
 
@@ -50,14 +50,17 @@ function canonicalPath(p: string, depth = 0): string {
   }
 }
 
+/** True when a `path.relative` result points outside its base. Only a whole
+ *  `..` segment escapes — `..foo` is an ordinary name inside the base. */
+export function escapesBase(rel: string): boolean {
+  return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
 function isWithinRoots(abs: string, roots: string[]): boolean {
   const realTarget = canonicalPath(abs);
   return roots.some((r) => {
-    const lexRel = relative(r, abs);
-    const lexOk = lexRel === "" || (!lexRel.startsWith("..") && !isAbsolute(lexRel));
-    const realRoot = canonicalPath(r);
-    const realRel = relative(realRoot, realTarget);
-    const realOk = realRel === "" || (!realRel.startsWith("..") && !isAbsolute(realRel));
+    const lexOk = !escapesBase(relative(r, abs));
+    const realOk = !escapesBase(relative(canonicalPath(r), realTarget));
     return lexOk && realOk;
   });
 }

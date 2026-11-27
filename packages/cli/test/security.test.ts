@@ -394,3 +394,32 @@ describe("chronos replay / shrink — terminal escape stripping", () => {
     expect(st.message).toContain("(0 duplicated)");
   });
 });
+
+describe("timeout results are not displayed as OK", () => {
+  it("stats and trace report a truncated run as timeout", async () => {
+    const p = hostileCapsule("timeout.json", "x");
+    const capsule = JSON.parse(readFileSync(p, "utf8")) as { trace: { result: string } };
+    capsule.trace.result = "timeout";
+    writeFileSync(p, JSON.stringify(capsule), "utf8");
+
+    const st = await statsCommand(p);
+    expect(st.exitCode).toBe(0);
+    expect(st.message).toContain("Timeout");
+    expect(st.message).not.toContain("✔ OK");
+    expect(st.message).not.toContain("Timers Scheduled");
+
+    const tr = await traceCommand(p);
+    expect(tr.lines[0]).toContain("timeout");
+  });
+});
+
+describe("path confinement — names that merely start with '..'", () => {
+  it("accepts a file named ..foo inside an allowed root", () => {
+    const p = join(dir, "..foo.json");
+    expect(resolveCapsulePath(p)).toBe(p);
+  });
+
+  it("still refuses a real parent-directory escape", () => {
+    expect(() => resolveCapsulePath(join(dir, "..", "escape.json"))).toThrow(CapsulePathRefused);
+  });
+});
