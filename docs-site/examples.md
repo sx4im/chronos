@@ -56,6 +56,17 @@ Invariants verified:
 
 Source: [`examples/twophase-commit`](https://github.com/sx4im/chronos/tree/main/examples/twophase-commit)
 
+## `rate-limiter`: token bucket under clock skew
+
+A token-bucket limiter node shared by concurrent API clients whose clocks are skewed by up to 400 ms, tested under drops, duplicates, partitions and crashes.
+
+Invariants verified:
+
+1. **Token-bucket bound**: admissions between any two limiter times never exceed the burst capacity plus what the refill rate paid for.
+2. **Charged once**: a retried or duplicated request never spends a second token.
+
+Source: [`examples/rate-limiter`](https://github.com/sx4im/chronos/tree/main/examples/rate-limiter)
+
 ## `gossip`: epidemic dissemination
 
 An epidemic gossip protocol where nodes periodically exchange state vectors with randomly selected peers.
