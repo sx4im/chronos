@@ -317,6 +317,7 @@ Reference distributed-system implementations in [`examples/`](./examples) tested
 | **CRDT (LWW-Register)** | [`examples/crdt`](./examples/crdt) | • Strong Eventual Consistency (SEC)<br>• LWW tiebreaker convergence | Packet loss, out-of-order reordering, partitions | **1,000 seeds** (100% pass) |
 | **Gossip Protocol** | [`examples/gossip`](./examples/gossip) | • Anti-entropy key agreement<br>• Monotonic versioning across peers | Asymmetric partitions, packet drops, node crashes | **1,000 seeds** (100% pass) |
 | **Two-Phase Commit (2PC)** | [`examples/twophase-commit`](./examples/twophase-commit) | • Transaction atomicity (never mixed commit/abort)<br>• Non-spontaneous commit | Participant crashes, coordinator timeouts | **1,000 seeds** (100% pass) |
+| **Distributed Lock (leases)** | [`examples/distributed-lock`](./examples/distributed-lock) | • Mutual exclusion (at most one unexpired holder)<br>• No overlapping leases, monotonic fencing tokens | Partitions longer than the TTL, client and coordinator crashes, delayed renewals | **500 seeds** (100% pass) + bug demo |
 | **Distributed Counter** | [`examples/counter`](./examples/counter) | • Exact increment totals<br>• Duplicate write idempotency | Message duplicates, packet drops | Failure capsule demo |
 
 ---
