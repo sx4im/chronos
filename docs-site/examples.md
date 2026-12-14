@@ -56,6 +56,17 @@ Invariants verified:
 
 Source: [`examples/twophase-commit`](https://github.com/sx4im/chronos/tree/main/examples/twophase-commit)
 
+## `distributed-lock`: lease expiration
+
+A lease-based lock coordinator with competing clients that acquire, renew every `ttl / 3`, and release, tested under partitions longer than the TTL, crashes, and delayed renewals.
+
+Invariants verified:
+
+1. **Mutual exclusion**: at most one client believes it holds an unexpired lease at any virtual instant.
+2. **No overlapping grants**: the coordinator never issues a lease before the previous one ended, and fencing tokens only increase.
+
+Source: [`examples/distributed-lock`](https://github.com/sx4im/chronos/tree/main/examples/distributed-lock)
+
 ## `gossip`: epidemic dissemination
 
 An epidemic gossip protocol where nodes periodically exchange state vectors with randomly selected peers.
