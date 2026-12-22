@@ -14,7 +14,7 @@ export interface SimTestOptions {
    * default dependency-free core network is used. */
   netFactory?: NetworkFactory;
   maxSteps?: number;
-  /** Where to write failure capsules. Defaults to `.chronos` (→ `.chronos/failures/<seed>.json`). */
+  /** Where to write failures/<seed>.json. Defaults to CHRONOS_DIR or `.chronos`. */
   chronosDir?: string;
 }
 
@@ -37,6 +37,10 @@ export interface FailureCapsule {
 export interface ScenarioOutcome {
   violated: boolean;
   seed: bigint;
+  /** The first truncated seed when no violation was found. */
+  timedOut?: boolean;
+  /** A timeout prevented a registered liveness check from running. */
+  livenessSkipped?: boolean;
   invariant?: { name: string; detail: string };
   capsulePath?: string;
 }

@@ -14,13 +14,18 @@ import {
   createEnv,
   noopNet,
   type NetworkFactory,
+  type Trace,
   type InstalledGuards,
   type StrictLevel,
   type SimEnv,
 } from "@sx4im/chronos-core";
-import type { SimTestBody, SimTestOptions, ScenarioOutcome } from "./types.js";
+import { isDeepStrictEqual } from "node:util";
+import type { FailureCapsule, SimTestBody, SimTestOptions, ScenarioOutcome } from "./types.js";
 import { runWithActiveSim } from "./expectInvariant.js";
-import { writeCapsule, readCapsule } from "./capsule.js";
+import { writeCapsule, readCapsule, validateCapsule, validateScenario, validateConfig } from "./capsule.js";
+import { resolveSeeds } from "./seeds.js";
+
+export { resolveSeeds, MAX_SWEEP_SEEDS } from "./seeds.js";
 
 // Re-export the JSON-serializable contract types so a subpath consumer
 // (`@sx4im/chronos-cli` via `@sx4im/chronos-vitest/engine`) can type a capsule/driver
@@ -41,7 +46,12 @@ export {
 } from "./capsule.js";
 
 // Re-export failure shrinking engine
-export { shrinkCapsule, type ShrinkConfig, type ShrinkResult, type ShrinkOptions } from "./shrink.js";
+export {
+  shrinkCapsule,
+  type ShrinkConfig,
+  type ShrinkResult,
+  type ShrinkOptions,
+} from "./shrink.js";
 
 /** The strict-mode level `executeScenario` installs around the body. Defaults to
  *  `route` — forgotten globals are redirected into the sim's own entropy sources
@@ -70,40 +80,8 @@ function globalEnv(sim: Simulator): SimEnv {
   });
 }
 
-export function resolveSeeds(opts: SimTestOptions): bigint[] {
-  const forced = process.env.CHRONOS_SEED;
-  if (forced !== undefined && forced !== "") {
-    // `BigInt("x")` throws a SyntaxError with the value echoed; surface a clear,
-    // bounded error instead so a misset CI env var isn't a mystery. The regex is
-    // stricter than BigInt (decimal only) so "0x.." / "1.5" / "" are rejected up
-    // front rather than turning into a throw deep in the Simulator constructor.
-    if (!/^-?\d+$/.test(forced)) {
-      throw new Error(`CHRONOS_SEED must be a decimal integer (got ${JSON.stringify(forced)})`);
-    }
-    return [BigInt(forced)];
-  }
-  if (Array.isArray(opts.seeds)) return opts.seeds.map((s) => BigInt(s));
-  let count = opts.seeds;
-  // CHRONOS_MAX_SEEDS caps a COUNT-form sweep (never an explicit array — those
-  // are deliberate). CI sets it to keep thousand-seed sweeps off the critical
-  // path while local runs stay at full strength. The capped set [0..cap) is
-  // still deterministic — a prefix of the full sweep, not a random sample.
-  const capEnv = process.env.CHRONOS_MAX_SEEDS;
-  if (capEnv !== undefined && capEnv !== "") {
-    if (!/^\d+$/.test(capEnv) || BigInt(capEnv) < 1n) {
-      throw new Error(
-        `CHRONOS_MAX_SEEDS must be a positive decimal integer (got ${JSON.stringify(capEnv)})`,
-      );
-    }
-    const cap = Number(capEnv);
-    if (count > cap) count = cap;
-  }
-  const out: bigint[] = [];
-  for (let i = 0; i < count; i++) out.push(BigInt(i));
-  return out;
-}
-
 function buildSim(opts: SimTestOptions, seed: bigint): Simulator {
+  validateScenario(opts.nodes, opts.maxSteps);
   const simOpts: ConstructorParameters<typeof Simulator>[0] = {
     seed,
     nodes: opts.nodes,
@@ -112,7 +90,9 @@ function buildSim(opts: SimTestOptions, seed: bigint): Simulator {
     ...(opts.chaos !== undefined ? { chaos: opts.chaos } : {}),
     ...(opts.netFactory !== undefined ? { netFactory: opts.netFactory } : {}),
   };
-  return new Simulator(simOpts);
+  const sim = new Simulator(simOpts);
+  validateConfig(sim.configSnapshot());
+  return sim;
 }
 
 /** Build a Simulator for one seed — the shared wiring `runSimTest`,
@@ -133,81 +113,89 @@ export function buildSimulator(opts: SimTestOptions, seed: bigint): Simulator {
  * loudly (CI); `CHRONOS_STRICT=off` disables it. The flush is under guards too,
  * because the SUT's message/timer continuations run during it — that is where
  * most of the actual system code executes. */
-export async function executeScenario(sim: Simulator, body: SimTestBody): Promise<{
+export async function executeScenario(
+  sim: Simulator,
+  body: SimTestBody,
+): Promise<{
   violation?: { name: string; detail: string };
   /** true ⇔ the final flush exhausted maxSteps with events pending (truncated
    *  run — liveness was NOT checked). */
   timedOut?: boolean;
 }> {
   const level = strictLevel();
-  let violation: { name: string; detail: string } | undefined;
-
   let guards: InstalledGuards | undefined;
   try {
     if (level !== "off") guards = installGuards(globalEnv(sim), level);
-    try {
-      await runWithActiveSim(sim, () => body(sim));
-    } catch (e) {
-      if (e instanceof InvariantViolated) {
-        // The sync expectInvariant already appended the trace event.
-        violation = { name: e.invariant, detail: e.detail };
-      } else {
-        throw e;
+    return await runWithActiveSim(sim, async () => {
+      try {
+        await body(sim);
+      } catch (e) {
+        if (!(e instanceof InvariantViolated)) throw e;
+        // settle() and inline expectInvariant already recorded the failure.
+        // Never flush pending events past the first failing step.
+        if (!sim.trace.events.some((ev) => ev.kind === "invariant-violation")) {
+          sim.trace.append(sim.clock.now(), {
+            kind: "invariant-violation",
+            name: e.invariant,
+            detail: e.detail,
+          });
+        }
       }
-    }
+      const beforeFlush = recordedFailure(sim);
+      if (beforeFlush) return { violation: beforeFlush, timedOut: false };
+      // The same async context and guards cover scheduled callbacks during
+      // the final flush, including expectInvariant calls inside those callbacks.
+      const result = await sim.run({ maxSteps: sim.maxSteps });
+      // User callbacks can catch an inline assertion. Its trace is still
+      // authoritative, even if no exception escaped to Simulator.run().
+      const failure = recordedFailure(sim);
+      if (failure) return { violation: failure, timedOut: false };
+      return { timedOut: result.status === "timeout" };
+    });
   } finally {
     guards?.restore();
   }
+}
 
-  // Final flush settles any remaining events and runs safety/liveness checks.
-  // Guards stay active across it (route gives any internal caller a valid,
-  // deterministic value; throw is opt-in) so a forgotten global in an event
-  // continuation during the flush can't silently leak entropy either.
-  let flushGuards: InstalledGuards | undefined;
-  let result: Awaited<ReturnType<Simulator["run"]>>;
-  try {
-    if (level !== "off") flushGuards = installGuards(globalEnv(sim), level);
-    result = await sim.run({ maxSteps: sim.maxSteps });
-  } finally {
-    flushGuards?.restore();
-  }
-  // A `timeout` status means the step budget truncated the run while events
-  // were still pending. That is NOT a violation — but it is not evidence of
-  // correctness either, so it surfaces as neither: the seed simply doesn't
-  // count as "invariants held" (liveness was skipped) nor as a failure.
-  if (!violation && result.status === "violation") {
-    violation = { name: result.invariant, detail: result.detail };
-  }
-  if (!violation) {
-    const ev = sim.trace.events.find((e) => e.kind === "invariant-violation");
-    if (ev && ev.kind === "invariant-violation") {
-      violation = { name: ev.name, detail: ev.detail };
-    }
-  }
-  return violation !== undefined
-    ? { violation, timedOut: result.status === "timeout" }
-    : { timedOut: result.status === "timeout" };
+function recordedFailure(sim: Simulator): FailureCapsule["invariant"] | undefined {
+  const event = sim.trace.events.find((entry) => entry.kind === "invariant-violation");
+  if (event?.kind === "invariant-violation") return { name: event.name, detail: event.detail };
+  return undefined;
 }
 
 /** Run the scenario across seeds; stop at the first violating seed and write a
  * capsule. Returns the outcome per seed (pure — usable outside Vitest). */
-export async function runSimTest(opts: SimTestOptions, body: SimTestBody): Promise<ScenarioOutcome> {
-  const dir = opts.chronosDir ?? ".chronos";
+export async function runSimTest(
+  opts: SimTestOptions,
+  body: SimTestBody,
+): Promise<ScenarioOutcome> {
+  const dir = opts.chronosDir ?? process.env.CHRONOS_DIR ?? ".chronos";
+  let firstTimeout: bigint | undefined;
   for (const seed of resolveSeeds(opts)) {
     const sim = buildSim(opts, seed);
-    const { violation } = await executeScenario(sim, body);
+    const { violation, timedOut } = await executeScenario(sim, body);
     if (violation) {
       const capsulePath = await writeCapsule(dir, seed, sim, violation);
       return { violated: true, seed, invariant: violation, capsulePath };
     }
+    if (timedOut) {
+      if (sim.hasLivenessInvariants) {
+        return { violated: false, seed, timedOut: true, livenessSkipped: true };
+      }
+      // A bounded safety sweep is useful even for perpetual systems.
+      // Continue collecting coverage and report the first truncated seed.
+      firstTimeout ??= seed;
+    }
   }
-  return { violated: false, seed: 0n };
+  return firstTimeout === undefined
+    ? { violated: false, seed: 0n }
+    : { violated: false, seed: firstTimeout, timedOut: true, livenessSkipped: false };
 }
 
 /** Re-run a capsule: rebuild the sim and (if a body is given) prove reproduction.
  * Returns the rebuilt sim's outcome + trace, for unit testing the wrapper. */
 export async function replayCapsule(
-  capsulePath: string,
+  source: string | FailureCapsule,
   body?: SimTestBody,
   netFactory?: NetworkFactory,
 ): Promise<{
@@ -221,7 +209,7 @@ export async function replayCapsule(
   // chaos configs are finite and in range — so none of these can silently
   // corrupt the scheduler or disable chaos (the B2 corruption path is closed
   // at the validation boundary, not here).
-  const capsule = await readCapsule(capsulePath);
+  const capsule = typeof source === "string" ? await readCapsule(source) : validateCapsule(source);
 
   const simOpts: ConstructorParameters<typeof Simulator>[0] = {
     seed: BigInt(capsule.seed),
@@ -252,20 +240,37 @@ export async function replayCapsule(
 
   const trace = sim.trace.toTrace(
     capsule.seed,
-    { network: sim.networkConfig, chaos: sim.chaosConfig },
+    sim.configSnapshot(),
     sim.nodes.map((n) => n.id),
     violation ? "violation" : timedOut ? "timeout" : "ok",
   );
 
-  // Reproduction holds iff the same violation recurred and the events match.
-  const reproduced =
-    !!violation &&
-    violation.name === capsule.invariant.name &&
-    JSON.stringify(trace.events) === JSON.stringify(capsule.trace.events);
-
+  const reproduced = matchesReplay(capsule, violation, trace);
   return {
     reproduced,
     ...(violation !== undefined ? { violation } : {}),
     trace,
   };
+}
+
+/** Replay and shrink must agree on whether a baseline reproduces. */
+export function matchesReplay(
+  capsule: FailureCapsule,
+  violation: FailureCapsule["invariant"] | undefined,
+  trace: Trace,
+): boolean {
+  return (
+    !!violation &&
+    violation.name === capsule.invariant.name &&
+    violation.detail === capsule.invariant.detail &&
+    trace.result === "violation" &&
+    capsule.trace.result === "violation" &&
+    trace.seed === capsule.seed &&
+    capsule.trace.seed === capsule.seed &&
+    isDeepStrictEqual(trace.nodes, capsule.trace.nodes) &&
+    isDeepStrictEqual(capsule.config, capsule.trace.config) &&
+    isDeepStrictEqual(trace.config, capsule.trace.config) &&
+    // Keep event order strict, but object key order is irrelevant in JSON.
+    isDeepStrictEqual(trace.events, capsule.trace.events)
+  );
 }

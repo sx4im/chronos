@@ -31,7 +31,7 @@ export async function assertReplay(
   }
 
   const { reproduced, violation, trace } = await replayCapsule(
-    capsulePath,
+    capsule,
     body,
     netFactory,
   );

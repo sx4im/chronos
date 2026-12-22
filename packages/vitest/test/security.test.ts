@@ -172,6 +172,7 @@ describe("validateCapsule — rejects malformed shape (B1/B2)", () => {
     rej((c) => (asMap(asMap(c.config).chaos).partitionProb = 1.5), /chaos.partitionProb/);
     rej((c) => (asMap(asMap(c.config).chaos).maxPartitionMs = -1), /maxPartitionMs/);
     rej((c) => (asMap(asMap(c.config).chaos).maxPartitionMs = NaN), /maxPartitionMs/);
+    rej((c) => (asMap(asMap(c.config).chaos).maxPartitionMs = 2 ** 53), /maxPartitionMs/);
     rej((c) => (asMap(asMap(c.config).chaos).maxCrashFraction = 2), /maxCrashFraction/);
   });
 

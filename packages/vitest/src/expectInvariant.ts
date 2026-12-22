@@ -16,9 +16,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { InvariantViolated, type Simulator, type WorldView } from "@sx4im/chronos-core";
 
-type InvariantPredicate =
-  | ((world: WorldView) => boolean | void)
-  | (() => boolean | void);
+type InvariantPredicate = ((world: WorldView) => boolean | void) | (() => boolean | void);
 
 const activeStorage = new AsyncLocalStorage<Simulator>();
 let fallbackActive: Simulator | null = null;
@@ -56,68 +54,32 @@ export function expectInvariant(name: string, predicate: InvariantPredicate): vo
     );
   }
 
-  if (predicate.length === 0) {
-    // Synchronous post-condition: evaluate now, after the body has progressed
-    // (typically after `await sim.settle()`).
-    let ok = true;
-    let detail = "";
-    try {
-      const r = (predicate as () => unknown)();
-      if (r !== null && typeof r === "object" && "then" in (r as Record<string, unknown>)) {
-        throw new Error(`expectInvariant predicate "${name}" must be synchronous (returned a Promise)`);
-      }
-      if (r === false) {
-        ok = false;
-        detail = "expectInvariant returned false";
-      }
-    } catch (e) {
-      ok = false;
-      detail = `threw: ${e instanceof Error ? e.message : String(e)}`;
-    }
-    if (!ok) {
-      sim.trace.append(sim.clock.now(), {
-        kind: "invariant-violation",
-        name,
-        detail: detail || "expectInvariant failed",
-      });
-      throw new InvariantViolated(name, detail || "expectInvariant failed");
-    }
-  } else {
-    // Safety invariant: defer to the Simulator's per-step checker.
-    sim.addInvariant({
-      name,
-      kind: "safety",
-      check: predicate as (world: WorldView) => boolean | void,
-    });
-
-    // If the simulation has already settled/drained and has no pending events,
-    // evaluate immediately against current world state so post-settle invariants
-    // do not silently skip execution if no further steps run.
-    if (!sim.scheduler.hasPending()) {
-      let ok = true;
-      let detail = "";
-      try {
-        const world = sim.getWorld();
-        const r = (predicate as (world: WorldView) => unknown)(world);
-        if (r !== null && typeof r === "object" && "then" in (r as Record<string, unknown>)) {
-          throw new Error(`expectInvariant predicate "${name}" must be synchronous (returned a Promise)`);
-        }
-        if (r === false) {
-          ok = false;
-          detail = "expectInvariant returned false";
-        }
-      } catch (e) {
-        ok = false;
-        detail = `threw: ${e instanceof Error ? e.message : String(e)}`;
-      }
-      if (!ok) {
-        sim.trace.append(sim.clock.now(), {
-          kind: "invariant-violation",
-          name,
-          detail: detail || "expectInvariant failed",
-        });
-        throw new InvariantViolated(name, detail || "expectInvariant failed");
-      }
-    }
+  const postcondition = predicate.length === 0;
+  if (!postcondition) {
+    sim.addInvariant({ name, kind: "safety", check: predicate });
+    // A world check registered after settle still needs one evaluation, even
+    // if no more steps run. Other world checks run in the per-step checker.
+    if (sim.scheduler.hasPending()) return;
   }
+
+  let detail: string;
+  try {
+    const result: unknown = postcondition
+      ? (predicate as () => unknown)()
+      : predicate(sim.getWorld());
+    if (result !== null && typeof result === "object" && "then" in result) {
+      // Reject the unsupported predicate synchronously, while observing its
+      // rejection so it cannot leak into the next seed as an unhandled error.
+      void Promise.resolve(result).catch(() => undefined);
+      throw new Error(
+        `expectInvariant predicate "${name}" must be synchronous (returned a Promise)`,
+      );
+    }
+    if (result !== false) return;
+    detail = "expectInvariant returned false";
+  } catch (error) {
+    detail = `threw: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  sim.trace.append(sim.clock.now(), { kind: "invariant-violation", name, detail });
+  throw new InvariantViolated(name, detail);
 }

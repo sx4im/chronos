@@ -2,7 +2,9 @@
 
 import { Simulator, StrictModeViolation, type NetworkFactory } from "@sx4im/chronos-core";
 import type { FailureCapsule, SimTestBody } from "./types.js";
-import { executeScenario } from "./engine.js";
+import { executeScenario, matchesReplay } from "./engine.js";
+import { buildCapsule } from "./capsule.js";
+import { ShrinkBudgetExceeded, type ShrinkBudget } from "./shrinkBudget.js";
 
 export interface ShrinkConfig {
   maxSteps: number;
@@ -35,11 +37,13 @@ export function buildSimFor(
   capsule: FailureCapsule,
   cfg: ShrinkConfig,
   netFactory: NetworkFactory | undefined,
+  budget: ShrinkBudget,
 ): Simulator {
   return new Simulator({
     seed: BigInt(capsule.seed),
     nodes: capsule.nodes,
     maxSteps: cfg.maxSteps,
+    beforeStep: budget.beforeStep,
     network: capsule.config.network,
     chaos: {
       partitionProb: cfg.partitionProb,
@@ -52,80 +56,58 @@ export function buildSimFor(
   });
 }
 
-/** Run one candidate config and report whether it reproduces the SAME invariant name. */
+export interface Candidate {
+  cfg: ShrinkConfig;
+  sim: Simulator;
+  violation: FailureCapsule["invariant"];
+}
+
+/** The original must replay exactly. Simpler probes may have shorter traces,
+ * but must still fail the same named invariant. */
 export async function runCandidate(
   capsule: FailureCapsule,
   cfg: ShrinkConfig,
   body: SimTestBody,
   netFactory: NetworkFactory | undefined,
-  invariantName: string,
-): Promise<{
-  reproduced: boolean;
-  sim?: Simulator;
-  violation?: { name: string; detail: string };
-}> {
-  const sim = buildSimFor(capsule, cfg, netFactory);
+  budget: ShrinkBudget,
+): Promise<Candidate | undefined> {
+  budget.startRun();
+  const sim = buildSimFor(capsule, cfg, netFactory, budget);
+  let violation: FailureCapsule["invariant"] | undefined;
   try {
-    const { violation } = await executeScenario(sim, body);
-    if (violation !== undefined && violation.name === invariantName) {
-      return { reproduced: true, sim, violation };
-    }
-    return { reproduced: false };
-  } catch (e) {
-    // "The scenario threw" is a legitimate shrink outcome: a candidate config
-    // may drive the SUT down a path where an assertion or a scenario-level
-    // precondition fails, and that is simply "did not reproduce the recorded
-    // invariant". What must NOT be swallowed is a fault in the harness itself —
-    // a strict-mode entropy leak or an out-of-memory abort — because reporting
-    // that as "already minimal" hides a broken run behind a confident answer.
-    if (e instanceof StrictModeViolation || e instanceof RangeError) throw e;
-    return { reproduced: false };
+    ({ violation } = await executeScenario(sim, body));
+  } catch (error) {
+    // A simpler config can invalidate a scenario precondition. Do not
+    // mistake a broken harness or cancellation for a failed probe.
+    if (
+      budget.runs === 1 ||
+      error instanceof StrictModeViolation ||
+      error instanceof RangeError ||
+      error instanceof ShrinkBudgetExceeded
+    )
+      throw error;
   }
+  budget.check();
+  if (!violation || violation.name !== capsule.invariant.name) return;
+  if (budget.runs === 1) {
+    const trace = buildCapsule(sim.seed, sim, violation).trace;
+    if (!matchesReplay(capsule, violation, trace)) return;
+  }
+  return { cfg, sim, violation };
 }
 
-/** Greedy coordinate descent on chaos probabilities, then binary search for maxSteps. */
+/** Greedily halve probabilities, then search for the shortest step budget. */
 export async function greedyShrink(
-  capsule: FailureCapsule,
   start: ShrinkConfig,
-  baseline: { sim: Simulator; violation: { name: string; detail: string } },
-  body: SimTestBody,
-  netFactory: NetworkFactory | undefined,
-  invariantName: string,
-  onProgress?: (stage: string, runs: number) => void,
-): Promise<{
-  cfg: ShrinkConfig;
-  sim: Simulator;
-  violation: { name: string; detail: string };
-  runs: number;
-}> {
+  probe: (cfg: ShrinkConfig, stage: string) => Promise<boolean>,
+): Promise<void> {
   let cfg = start;
-  let runs = 1;
-  let bestSim: Simulator = baseline.sim;
-  let bestViolation = baseline.violation;
-  onProgress?.("baseline", runs);
-
-  const knobs: Array<{ key: "partitionProb" | "crashProb" | "restartProb"; label: string }> = [
-    { key: "partitionProb", label: "partitionProb" },
-    { key: "crashProb", label: "crashProb" },
-    { key: "restartProb", label: "restartProb" },
-  ];
-  for (const knob of knobs) {
-    if (cfg[knob.key] === 0) continue;
-    let improved = true;
-    while (improved) {
-      const next = reducedProb(cfg[knob.key]);
-      if (next === cfg[knob.key]) break;
-      const trial: ShrinkConfig = { ...cfg, [knob.key]: next };
-      const r = await runCandidate(capsule, trial, body, netFactory, invariantName);
-      runs++;
-      onProgress?.(`${knob.label}→${next}`, runs);
-      if (r.reproduced) {
-        cfg = trial;
-        bestSim = r.sim!;
-        bestViolation = r.violation!;
-      } else {
-        improved = false;
-      }
+  for (const key of ["partitionProb", "crashProb", "restartProb"] as const) {
+    while (cfg[key] > 0) {
+      const next = reducedProb(cfg[key]);
+      const trial = { ...cfg, [key]: next };
+      if (!(await probe(trial, `${key}→${next}`))) break;
+      cfg = trial;
     }
   }
 
@@ -133,19 +115,12 @@ export async function greedyShrink(
   let hi = cfg.maxSteps;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    const trial: ShrinkConfig = { ...cfg, maxSteps: mid };
-    const r = await runCandidate(capsule, trial, body, netFactory, invariantName);
-    runs++;
-    onProgress?.(`maxSteps→${mid}`, runs);
-    if (r.reproduced) {
+    const trial = { ...cfg, maxSteps: mid };
+    if (await probe(trial, `maxSteps→${mid}`)) {
       hi = mid;
       cfg = trial;
-      bestSim = r.sim!;
-      bestViolation = r.violation!;
     } else {
       lo = mid + 1;
     }
   }
-
-  return { cfg, sim: bestSim, violation: bestViolation, runs };
 }

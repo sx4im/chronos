@@ -23,20 +23,28 @@ export interface SimTestFn {
 // the TestAPI-vs-ChainableFunction mismatch exactOptional strictness surfaces.
 type TestRegistrar = (name: string, fn: () => void | Promise<void>) => void;
 
-/** A vitest test that fails loudly (seed + capsule path) on the first violation. */
-function register(api: TestRegistrar): (name: string, opts: SimTestOptions, body: SimTestBody) => void {
-  return (name, opts, body) => {
-    api(name, async () => {
-      const r = await runSimTest(opts, body);
-      if (r.violated && r.invariant && r.capsulePath) {
-        throw new Error(
-          `✗ seed ${r.seed} violated "${r.invariant.name}" — ${r.invariant.detail}\n` +
-            `  → wrote capsule: ${r.capsulePath}\n` +
-            `  → replay with: npx chronos replay ${r.capsulePath}`,
-        );
-      }
-    });
-  };
+/** The assertion used by simTest, simTest.only and simTest.skip. */
+export async function assertSimTest(opts: SimTestOptions, body: SimTestBody): Promise<void> {
+  const result = await runSimTest(opts, body);
+  if (result.livenessSkipped) {
+    throw new Error(
+      `Seed ${result.seed} reached maxSteps (${opts.maxSteps ?? 100_000}) with events pending. ` +
+        "Liveness checks were skipped. Increase maxSteps or let the scenario drain.",
+    );
+  }
+  if (result.violated && result.invariant && result.capsulePath) {
+    throw new Error(
+      `✗ seed ${result.seed} violated "${result.invariant.name}" — ${result.invariant.detail}\n` +
+        `  → wrote capsule: ${result.capsulePath}\n` +
+        `  → re-run this seed: CHRONOS_SEED=${result.seed} npx vitest run`,
+    );
+  }
+}
+
+function register(
+  api: TestRegistrar,
+): (name: string, opts: SimTestOptions, body: SimTestBody) => void {
+  return (name, opts, body) => api(name, () => assertSimTest(opts, body));
 }
 
 export const simTest = register(test) as SimTestFn;

@@ -11,8 +11,10 @@
 import type { NetworkFactory } from "@sx4im/chronos-core";
 import type { SimTestBody } from "./types.js";
 import { readCapsule, buildCapsule, writeCapsuleTo } from "./capsule.js";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { ShrinkBudget, ShrinkBudgetExceeded, type ShrinkLimits } from "./shrinkBudget.js";
 import {
+  type Candidate,
   type ShrinkConfig,
   configOf,
   runCandidate,
@@ -22,36 +24,37 @@ import {
 export type { ShrinkConfig };
 
 export interface ShrinkResult {
-  /** 0 = shrunk, or confirmed already-minimal; 1 = the capsule does not
-   *  reproduce under this scenario (can't shrink what doesn't reproduce). Read
-   *  errors surface as a thrown `InvalidCapsule` (the caller maps them). */
+  /** 0 = complete, 1 = baseline did not reproduce, 2 = search cancelled. */
   exitCode: number;
   message: string;
   /** Did the baseline (original capsule) reproduce the recorded invariant? */
   reproduced: boolean;
-  /** Did at least one knob actually decrease? `false` ⇒ the capsule config was
-   *  already a local minimum (no knob could be reduced while still failing). */
+  /** True only for a completed search that wrote a smaller capsule. */
   shrunk: boolean;
   /** Total `Simulator` runs performed (baseline + every probe). Each run stops
    *  early at the violation, so this is cheap even for a 100k-step capsule. */
   runs: number;
+  /** Total scheduler steps executed, including those inside settle(). */
+  steps: number;
+  /** A cancelled search reports its best completed probe, but writes no file. */
+  budgetExhausted?: keyof ShrinkLimits;
   /** Path of the shrunk capsule — written only when `shrunk === true`. */
   shrunkPath?: string;
   /** The config as recorded in the original capsule. */
   original: ShrinkConfig;
-  /** The final config; equals `original` when `shrunk === false`. */
+  /** Best reproduced config so far, or the original before any improvement. */
   reduced: ShrinkConfig;
   /** The invariant name the shrink matches candidates against. */
   invariantName: string;
 }
 
-export interface ShrinkOptions {
+export interface ShrinkOptions extends ShrinkLimits {
   /** Inject the same fault network the scenario shipped with (e.g. @sx4im/chronos-net's
    *  SimNetwork). Without it the Simulator uses core's dependency-free
    *  BasicNetwork — which can't reproduce a capsule whose faults came from a
    *  SimNetwork (the shrink then reports exit 1, "could not reproduce"). */
   netFactory?: NetworkFactory;
-  /** Directory to write `<seed>.shrunk.json` into. Defaults to the original
+  /** Trusted output directory, created if missing. Defaults to the original
    *  capsule's own directory, so the shrunk capsule lands as a sibling — never
    *  overwriting the original. */
   outDir?: string;
@@ -72,6 +75,7 @@ function stripControls(s: string): string {
     .replace(/\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?/g, "")
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]?/g, "")
     .replace(/\x1b[ -/]*[0-~]?/g, "")
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, "")
     .replace(/[\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/g, "");
 }
 
@@ -88,71 +92,93 @@ export async function shrinkCapsule(
   const displayInvariant = stripControls(invariantName);
   const original = configOf(capsule);
 
-  const baseline = await runCandidate(capsule, original, body, netFactory, invariantName);
-  if (!baseline.reproduced) {
+  const budget = new ShrinkBudget(options);
+  let best: Candidate | undefined;
+  try {
+    best = await runCandidate(capsule, original, body, netFactory, budget);
+    if (!best) {
+      return {
+        exitCode: 1,
+        message:
+          `✗ could NOT reproduce "${displayInvariant}" from seed ${capsule.seed} under this scenario.\n` +
+          "  Check that the scenario and network factory match the recorded run.",
+        reproduced: false,
+        shrunk: false,
+        runs: budget.runs,
+        steps: budget.steps,
+        original,
+        reduced: original,
+        invariantName,
+      };
+    }
+
+    options?.onProgress?.("baseline", budget.runs);
+    await greedyShrink(original, async (cfg, stage) => {
+      const candidate = await runCandidate(capsule, cfg, body, netFactory, budget);
+      if (candidate) best = candidate;
+      options?.onProgress?.(stage, budget.runs);
+      return candidate !== undefined;
+    });
+    budget.check();
+  } catch (error) {
+    if (!(error instanceof ShrinkBudgetExceeded)) throw error;
+    const reduced = best?.cfg ?? original;
     return {
-      exitCode: 1,
+      exitCode: 2,
       message:
-        `✗ could NOT reproduce "${displayInvariant}" from seed ${capsule.seed} under this scenario — ` +
-        `can't shrink what doesn't reproduce.\n` +
-        `  Most likely the scenario's netFactory/network doesn't match the one that produced the capsule.`,
-      reproduced: false,
+        `Shrink stopped at ${error.limit} after ${budget.runs} run(s) and ${budget.steps} steps.\n` +
+        (best ? fmtKnobs("  Best reproduced config:", reduced) : "  No complete reproduction.\n") +
+        "  No capsule written.",
+      budgetExhausted: error.limit,
+      reproduced: best !== undefined,
       shrunk: false,
-      runs: 1,
+      runs: budget.runs,
+      steps: budget.steps,
       original,
-      reduced: original,
+      reduced,
       invariantName,
     };
   }
 
-  const shrink = await greedyShrink(
-    capsule,
-    original,
-    { sim: baseline.sim!, violation: baseline.violation! },
-    body,
-    netFactory,
-    invariantName,
-    options?.onProgress,
-  );
-
-  const shrunk =
-    shrink.cfg.maxSteps !== original.maxSteps ||
-    shrink.cfg.partitionProb !== original.partitionProb ||
-    shrink.cfg.crashProb !== original.crashProb ||
-    shrink.cfg.restartProb !== original.restartProb;
-
-  if (!shrunk) {
+  const { runs, steps } = budget;
+  const reduced = best.cfg;
+  if (reduced === original) {
     return {
       exitCode: 0,
       message:
         `capsule "${capsule.seed}" already reproduces with a minimal config — no knob could be ` +
-        `further reduced while still failing (${shrink.runs} run(s)).`,
+        `further reduced while still failing (${runs} run(s)).`,
       reproduced: true,
       shrunk: false,
-      runs: shrink.runs,
+      runs,
+      steps,
       original,
-      reduced: shrink.cfg,
+      reduced,
       invariantName,
     };
   }
 
   const outDir = options?.outDir ?? dirname(capsulePath);
-  const shrunkPath = join(outDir, `${capsule.seed}.shrunk.json`);
-  await writeCapsuleTo(shrunkPath, buildCapsule(BigInt(capsule.seed), shrink.sim, shrink.violation));
+  let shrunkPath = join(outDir, `${capsule.seed}.shrunk.json`);
+  if (resolve(shrunkPath) === resolve(capsulePath)) {
+    shrunkPath = join(outDir, `${capsule.seed}.reduced.json`);
+  }
+  await writeCapsuleTo(shrunkPath, buildCapsule(best.sim.seed, best.sim, best.violation));
 
   return {
     exitCode: 0,
     message:
-      `✓ shrunk capsule for seed ${capsule.seed} ("${displayInvariant}") — ${shrink.runs} run(s).\n` +
+      `✓ shrunk capsule for seed ${capsule.seed} ("${displayInvariant}") — ${runs} run(s).\n` +
       fmtKnobs("  original:", original) +
-      fmtKnobs("  shrunk:  ", shrink.cfg) +
-      `\n  written: ${shrunkPath}`,
+      fmtKnobs("  shrunk:  ", reduced) +
+      `\n  written: ${stripControls(shrunkPath)}`,
     reproduced: true,
     shrunk: true,
-    runs: shrink.runs,
+    runs,
+    steps,
     shrunkPath,
     original,
-    reduced: shrink.cfg,
+    reduced,
     invariantName,
   };
 }
