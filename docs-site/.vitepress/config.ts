@@ -169,11 +169,14 @@ export default defineConfig({
           { text: "Examples", link: "/examples" },
         ],
       },
-    ],
+    ].map((group) => ({
+      ...group,
+      items: group.items.map((item) => ({ ...item, docFooterText: "" })),
+    })),
     socialLinks: [{ icon: "github", link: REPO }],
     docFooter: {
-      prev: '<span class="vpi-arrow-left" aria-hidden="true"></span>Previous page',
-      next: 'Next page<span class="vpi-arrow-right" aria-hidden="true"></span>',
+      prev: '<span class="vpi-arrow-left" aria-hidden="true"></span>Previous',
+      next: 'Next<span class="vpi-arrow-right" aria-hidden="true"></span>',
     },
     footer: {
       message:

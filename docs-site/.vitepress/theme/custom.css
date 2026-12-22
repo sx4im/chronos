@@ -166,25 +166,26 @@ a {
   font-family: var(--vp-font-family-base);
 }
 
+.VPDocFooter .prev-next {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(8px, 3vw, 16px);
+}
 .VPDocFooter .pager-link {
-  padding: 14px 18px 16px;
+  padding: 13px 16px;
 }
 .VPDocFooter .pager-link .desc {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 3px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--vp-c-brand-1);
 }
 .VPDocFooter .pager-link.next .desc {
   justify-content: flex-end;
 }
-.VPDocFooter .pager-link .title {
-  font-size: 15px;
-  font-weight: 550;
-}
 .VPDocFooter .desc [class^="vpi-arrow-"] {
-  font-size: 16px;
+  font-size: 17px;
   transition: translate 150ms var(--press);
 }
 @media (prefers-reduced-motion: no-preference) {

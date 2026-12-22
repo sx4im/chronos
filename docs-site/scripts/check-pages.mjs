@@ -63,13 +63,17 @@ for (const url of urls) {
   );
 }
 
-// The arrows are decorative. Keep both direction labels in the initial HTML.
-const network = await read("concepts/network.html");
-assert.ok(
-  network.includes('<span class="vpi-arrow-left" aria-hidden="true"></span>Previous page'),
-);
-assert.ok(
-  network.includes('Next page<span class="vpi-arrow-right" aria-hidden="true"></span>'),
+// The pager shows only the direction. Page titles still belong in the sidebar.
+const api = await read("api/index.html");
+const pager = api.match(/<nav class="prev-next"[^>]*>(.*?)<\/nav>/s)?.[1];
+assert.ok(pager, "API reference pager");
+assert.match(pager, /class="vpi-arrow-left" aria-hidden="true"/);
+assert.match(pager, /class="vpi-arrow-right" aria-hidden="true"/);
+assert.deepEqual(
+  [...pager.matchAll(/<a [^>]*>(.*?)<\/a>/gs)].map(([, content]) =>
+    content.replace(/<[^>]*>/g, "").trim(),
+  ),
+  ["Previous", "Next"],
 );
 
 // Keep the offline CLI viewer's favicon aligned with the hosted Inspector.
