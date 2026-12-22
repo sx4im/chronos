@@ -1,132 +1,57 @@
-// Chronos Inspector — Notion-Inspired Framework Landing Surface & Interactive Workspace UI.
-
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type ChangeEvent,
-  type DragEvent,
-} from "react";
-import type { ParsedCapsule } from "./capsule.js";
-import {
-  parseCapsule,
-  isSameOriginCapsuleUrl,
-  capsuleParamError,
-} from "./capsule.js";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DEMO_CAPSULE } from "./demoCapsule.js";
+import { loadCapsule, type CapsuleSource } from "./loadCapsule.js";
 import { LandingPage } from "./LandingPage.js";
-import { InspectorWorkspace, ErrorView } from "./InspectorWorkspace.js";
+import { InspectorWorkspace } from "./InspectorWorkspace.js";
 
-type LoadResult = { ok: true; capsule: ParsedCapsule; filename: string } | { ok: false; error: string };
-
-/** Reject an oversized capsule BEFORE reading it. `file.text()` materializes
- *  the whole file as a JS string and `JSON.parse` then materializes the object
- *  graph, so a multi-gigabyte drop is an out-of-memory tab crash long before
- *  any of `parseCapsule`'s bounds get a say. Mirrors the CLI's read limit. */
-const MAX_CAPSULE_BYTES = 128 * 1024 * 1024;
-
-async function loadFile(file: File): Promise<LoadResult> {
-  if (file.size > MAX_CAPSULE_BYTES) {
-    const mb = Math.round(MAX_CAPSULE_BYTES / (1024 * 1024));
-    return { ok: false, error: `capsule is too large to open in the browser (limit ${mb} MB)` };
-  }
-  try {
-    const text = await file.text();
-    const capsule = parseCapsule(text);
-    return { ok: true, capsule, filename: file.name };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-}
+const demo = { kind: "demo", capsule: DEMO_CAPSULE, filename: "counter-0.json" } as const;
 
 export function App(): JSX.Element {
-  const [result, setResult] = useState<LoadResult>({
-    ok: true,
-    capsule: DEMO_CAPSULE,
-    filename: "demo-raft-failure.json",
-  });
-  const [view, setView] = useState<"timeline" | "diagram" | "metrics">("timeline");
-  const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
-  const [filterKind, setFilterKind] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [dragOver, setDragOver] = useState(false);
+  const [preload] = useState(() => new URLSearchParams(window.location.search).get("capsule"));
+  const [source, setSource] = useState<CapsuleSource>(
+    preload ? { kind: "loading", filename: preload } : demo,
+  );
+  const pending = useRef<AbortController | null>(null);
 
-  // Preload via ?capsule=
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const url = params.get("capsule");
-    if (!url) return;
-    if (!isSameOriginCapsuleUrl(url)) {
-      setResult({ ok: false, error: capsuleParamError(url) });
-      return;
+  const open = useCallback(async (input: File | string) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    const filename = typeof input === "string" ? input : input.name;
+    setSource({ kind: "loading", filename });
+    try {
+      const capsule = await loadCapsule(input, controller.signal);
+      if (!controller.signal.aborted) setSource({ kind: "file", filename, capsule });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setSource({ kind: "error", error: error instanceof Error ? error.message : String(error) });
     }
-    let cancelled = false;
-    fetch(url)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((text) => {
-        if (cancelled) return;
-        try {
-          setResult({ ok: true, capsule: parseCapsule(text), filename: url });
-        } catch (e) {
-          setResult({ ok: false, error: (e as Error).message });
-        }
-      })
-      .catch((e) => {
-        if (!cancelled) setResult({ ok: false, error: `could not fetch ${url}: ${(e as Error).message}` });
-      });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
-  const onDrop = useCallback(async (e: DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) setResult(await loadFile(file));
-  }, []);
+  useEffect(() => {
+    if (preload) void open(preload);
+    return () => pending.current?.abort();
+  }, [open, preload]);
 
-  const onFileChange = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) setResult(await loadFile(file));
-  }, []);
-
-  const loadDemo = useCallback(() => {
-    setResult({
-      ok: true,
-      capsule: DEMO_CAPSULE,
-      filename: "demo-raft-failure.json",
-    });
-  }, []);
+  function showDemo(): void {
+    pending.current?.abort();
+    setSource(demo);
+  }
 
   return (
-    <LandingPage
-      result={result}
-      dragOver={dragOver}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragOver(true);
-      }}
-      onDragLeave={() => setDragOver(false)}
-      onDrop={onDrop}
-      onFileChange={onFileChange}
-      loadDemo={loadDemo}
-    >
-      {result.ok ? (
-        <InspectorWorkspace
-          capsule={result.capsule}
-          filename={result.filename}
-          view={view}
-          onView={setView}
-          selectedSeq={selectedSeq}
-          onSelect={setSelectedSeq}
-          filterKind={filterKind}
-          onFilterKind={setFilterKind}
-          searchQuery={searchQuery}
-          onSearchQuery={setSearchQuery}
-        />
+    <LandingPage demo={source.kind === "demo"} onOpen={open} onDemo={showDemo}>
+      {source.kind === "loading" ? (
+        <p className="load-message" role="status">
+          Opening {source.filename}…
+        </p>
+      ) : source.kind === "error" ? (
+        <div className="load-message" role="alert">
+          <h2>Could not open the capsule</h2>
+          <p>{source.error}</p>
+          <p>Choose a Chronos failure capsule JSON file or open the demo to see a working trace.</p>
+        </div>
       ) : (
-        <ErrorView error={result.error} />
+        <InspectorWorkspace capsule={source.capsule} filename={source.filename} />
       )}
     </LandingPage>
   );

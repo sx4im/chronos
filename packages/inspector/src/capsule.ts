@@ -33,7 +33,6 @@ export function capsuleParamError(u: string): string {
 const MAX_EVENTS = 2_000_000;
 export const MAX_RENDERED_EVENTS = 50_000;
 const MAX_NODES = 256;
-export const MAX_RENDERED_SPAN = 10_000_000;
 const MAX_STR = 4096;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -52,7 +51,7 @@ function isValidEvent(e: unknown): e is TraceEvent {
   if (typeof e !== "object" || e === null || Array.isArray(e)) return false;
   const ev = e as Record<string, unknown>;
   if (typeof ev.t !== "number" || !Number.isFinite(ev.t)) return false;
-  if (typeof ev.seq !== "number" || !Number.isInteger(ev.seq)) return false;
+  if (typeof ev.seq !== "number" || !Number.isSafeInteger(ev.seq) || ev.seq < 0) return false;
   switch (ev.kind) {
     case "timer":
       return ev.nodeId === undefined || isStr(ev.nodeId, 64);
@@ -67,9 +66,7 @@ function isValidEvent(e: unknown): e is TraceEvent {
       return (
         Array.isArray(ev.groups) &&
         ev.groups.length <= MAX_NODES &&
-        ev.groups.every(
-          (g) => Array.isArray(g) && g.length <= MAX_NODES && g.every((n) => isStr(n, 64)),
-        ) &&
+        ev.groups.every((g) => Array.isArray(g) && g.length <= MAX_NODES && g.every((n) => isStr(n, 64))) &&
         typeof ev.healAt === "number" &&
         Number.isFinite(ev.healAt)
       );
@@ -109,14 +106,33 @@ export function parseCapsule(json: string): ParsedCapsule {
     throw new Error("capsule `invariant` must be { name, detail }");
   }
   const rawNodes = trace.nodes.length > 0 ? trace.nodes : Array.isArray(c.nodes) ? c.nodes : [];
-  const nodes = rawNodes.filter((n): n is string => isStr(n, 64)).slice(0, MAX_NODES);
+  const ids = new Set<string>();
+  for (const node of rawNodes) {
+    if (isStr(node, 64)) ids.add(node);
+    if (ids.size === MAX_NODES) break;
+  }
+  const nodes = [...ids];
 
-  const valid = trace.events.filter(isValidEvent);
+  // A seq is a unique, monotonic identity, including after malformed events
+  // have been skipped. It need not be a contiguous index in the UI.
+  const valid: TraceEvent[] = [];
+  let lastSeq = -1;
+  for (const event of trace.events) {
+    if (!isValidEvent(event) || event.seq <= lastSeq) continue;
+    valid.push(event);
+    lastSeq = event.seq;
+  }
   const dropped = trace.events.length - valid.length;
   const truncated = Math.max(0, valid.length - MAX_RENDERED_EVENTS);
-  const events = truncated > 0 ? valid.slice(0, MAX_RENDERED_EVENTS) : valid;
-  const result: Trace["result"] =
-    trace.result === "ok" || trace.result === "timeout" ? trace.result : "violation";
+  // Keep the failure reachable even if the beginning of a very long trace
+  // would otherwise displace it. Never join two disjoint fragments.
+  const violationIndex = valid.findIndex((event) => event.kind === "invariant-violation");
+  const start = Math.max(0, violationIndex + 1 - MAX_RENDERED_EVENTS);
+  const events = truncated ? valid.slice(start, start + MAX_RENDERED_EVENTS) : valid;
+  const result = trace.result ?? (violationIndex < 0 ? "ok" : "violation");
+  if (result !== "ok" && result !== "timeout" && result !== "violation") {
+    throw new Error("capsule `trace.result` must be ok, timeout or violation");
+  }
 
   return {
     seed: trace.seed,
@@ -129,77 +145,7 @@ export function parseCapsule(json: string): ParsedCapsule {
   };
 }
 
-export type SendEvent = Extract<TraceEvent, { kind: "send" }>;
-export type DeliverEvent = Extract<TraceEvent, { kind: "deliver" }>;
-
-export interface MessageFlow {
-  id: number;
-  send: SendEvent;
-  delivers: DeliverEvent[];
-  status: "delivered" | "dropped" | "duplicated";
-}
-
-const DROP_PREFIX = "dropped ";
-const PARTITION_DROP_PREFIX = "dropped by partition ";
-const flowKey = (from: string, to: string, summary: string) => `${from} ${to} ${summary}`;
-
-export function pairMessages(events: TraceEvent[]): MessageFlow[] {
-  const flows: MessageFlow[] = [];
-  // Two FIFO queues per key: `unmatched` (0 delivers) and `once` (1 deliver), for O(1) pairing.
-  const unmatched = new Map<string, MessageFlow[]>();
-  const once = new Map<string, MessageFlow[]>();
-  let nextId = 0;
-
-  for (const ev of events) {
-    if (ev.kind === "send") {
-      const flow: MessageFlow = {
-        id: nextId++,
-        send: ev,
-        delivers: [],
-        status: "delivered",
-      };
-      flows.push(flow);
-      if (ev.summary.startsWith(DROP_PREFIX)) {
-        flow.status = "dropped";
-        continue;
-      }
-      const key = flowKey(ev.from, ev.to, ev.summary);
-      const q = unmatched.get(key) ?? [];
-      q.push(flow);
-      unmatched.set(key, q);
-    } else if (ev.kind === "deliver") {
-      if (ev.summary.startsWith(PARTITION_DROP_PREFIX)) {
-        const origSummary = ev.summary.slice(PARTITION_DROP_PREFIX.length);
-        const key = flowKey(ev.from, ev.to, origSummary);
-        const q = unmatched.get(key);
-        if (q && q.length > 0) q.shift();
-        continue;
-      }
-      const key = flowKey(ev.from, ev.to, ev.summary);
-      const q0 = unmatched.get(key);
-      if (q0 && q0.length > 0) {
-        const target = q0.shift()!;
-        target.delivers.push(ev);
-        const q1 = once.get(key) ?? [];
-        q1.push(target);
-        once.set(key, q1);
-      } else {
-        const q1 = once.get(key);
-        if (q1 && q1.length > 0) {
-          const target = q1.shift()!;
-          target.delivers.push(ev);
-        }
-      }
-    }
-  }
-
-  for (const f of flows) {
-    if (f.delivers.length === 0) f.status = "dropped";
-    else if (f.delivers.length >= 2) f.status = "duplicated";
-    else f.status = "delivered";
-  }
-  return flows;
-}
+export { pairMessages, type MessageFlow } from "./messages.js";
 
 export function eventKindCounts(events: TraceEvent[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -277,7 +223,7 @@ export function describeEvent(ev: TraceEvent): string {
     case "partition":
       return `partition ${ev.groups.map((g) => `[${g.join(",")}]`).join(" | ")} until t=${ev.healAt}`;
     case "invariant-violation":
-      return `VIOLATION — ${ev.name}: ${ev.detail}`;
+      return `VIOLATION ${ev.name} (${ev.detail})`;
     default:
       return `${String((ev as { kind: string }).kind)}: ${JSON.stringify(ev)}`;
   }

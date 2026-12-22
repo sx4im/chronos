@@ -27,6 +27,9 @@ const corePkg = JSON.parse(
 ) as { version: string };
 
 export default defineConfig({
+  // The same build is served by `chronos open` at / and under /inspector/
+  // on the documentation site.
+  base: "./",
   plugins: [react()],
   define: {
     __CHRONOS_VERSION__: JSON.stringify(corePkg.version),

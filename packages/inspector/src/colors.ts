@@ -8,7 +8,7 @@ export type EventKind = TraceEvent["kind"];
 export interface KindStyle {
   /** Human label, e.g. "Send". */
   label: string;
-  /** Swatch hex used for ticks, markers, and legend. */
+  /** Theme color used for ticks, markers, and legend. */
   color: string;
   /** Short glyph rendered on a marker. */
   short: string;
@@ -17,14 +17,39 @@ export interface KindStyle {
 }
 
 export const KIND_STYLE: Record<EventKind, KindStyle> = {
-  timer: { label: "Timer", color: "#64748b", short: "T", hint: "A timer was scheduled (env.setTimeout)." },
-  wake: { label: "Wake", color: "#0891b2", short: "W", hint: "A scheduled timer fired and woke its node." },
-  send: { label: "Send", color: "#2563eb", short: "⇉", hint: "A node sent a message over the simulated net." },
-  deliver: { label: "Deliver", color: "#16a34a", short: "→", hint: "A sent message was delivered to its destination." },
-  crash: { label: "Crash", color: "#b91c1c", short: "✕", hint: "A node crashed (chaos) — its inbox goes down." },
-  restart: { label: "Restart", color: "#7c3aed", short: "↻", hint: "A crashed node was restarted." },
-  partition: { label: "Partition", color: "#d97706", short: "▤", hint: "A network partition began/ended between node groups." },
-  "invariant-violation": { label: "Violation", color: "#be123c", short: "!", hint: "A safety/liveness invariant failed — the bug surfaced." },
+  timer: { label: "Timer", color: "var(--muted)", short: "T", hint: "A timer was scheduled (env.setTimeout)." },
+  wake: { label: "Wake", color: "var(--wake)", short: "W", hint: "A scheduled timer fired and woke its node." },
+  send: {
+    label: "Send",
+    color: "var(--blue)",
+    short: "⇉",
+    hint: "A node sent a message over the simulated net.",
+  },
+  deliver: {
+    label: "Deliver",
+    color: "var(--green)",
+    short: "→",
+    hint: "A sent message was delivered to its destination.",
+  },
+  crash: {
+    label: "Crash",
+    color: "var(--crash)",
+    short: "✕",
+    hint: "A node crashed and its inbox went offline.",
+  },
+  restart: { label: "Restart", color: "var(--restart)", short: "↻", hint: "A crashed node was restarted." },
+  partition: {
+    label: "Partition",
+    color: "var(--amber)",
+    short: "▤",
+    hint: "A network partition began/ended between node groups.",
+  },
+  "invariant-violation": {
+    label: "Violation",
+    color: "var(--red)",
+    short: "!",
+    hint: "A safety or liveness invariant failed.",
+  },
 };
 
 /** Ordered kinds for the legend. */

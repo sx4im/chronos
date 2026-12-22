@@ -1,206 +1,143 @@
-// Timeline view (Phase 4.1) — a horizontal event ribbon keyed by VIRTUAL time,
-// not wall clock. The user zooms (px-per-ms slider) and scrubs (click a marker,
-// or drive the playhead with the range input). Color encodes event kind; the
-// invariant-violation and its immediate predecessor window are highlighted so
-// the causal neighborhood jumps out. No real time anywhere — `t` is the
-// simulator's virtual clock, the same `t` replay reproduces.
-
 import { useMemo, useState } from "react";
-import type { TraceEvent } from "@sx4im/chronos-core";
-import { timeBounds, partitionSpans, describeEvent, MAX_RENDERED_SPAN } from "./capsule.js";
-import { KIND_STYLE, KIND_ORDER } from "./colors.js";
+import { describeEvent, partitionSpans, timeBounds } from "./capsule.js";
+import { timeAxis, timeLabel, useChart, type ChartProps } from "./chart.js";
+import { KIND_ORDER, KIND_STYLE } from "./colors.js";
+import type { TraceEvent } from "./types.js";
 
-interface TimelineProps {
-  events: TraceEvent[];
-  selectedSeq: number | null;
-  highlight: Set<number>;
-  onSelect: (seq: number) => void;
+const TOP = 30;
+const ROW = 42;
+
+// Coincident events share one selectable marker. Repeated clicks cycle
+// through the bucket in trace order, just like the keyboard and scrubber.
+function groupEvents(events: TraceEvent[]): TraceEvent[][] {
+  const buckets = new Map<string, TraceEvent[]>();
+  for (const event of events) {
+    const key = `${event.kind}/${event.t}`;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(event);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.values()];
 }
 
-const TOP = 40; // axis region height
-const BOTTOM = 8;
-const MARKER_AREA_H = 200;
-const H = TOP + MARKER_AREA_H + BOTTOM;
-const PAD_L = 56; // room for the first time label
-const PAD_R = 24;
-
-function niceStep(span: number): number {
-  if (Number.isNaN(span) || !Number.isFinite(span) || span <= 0) return 1;
-  const target = span / 10;
-  const log = Math.log10(target);
-  if (Number.isNaN(log) || !Number.isFinite(log)) return 1;
-  const pow = 10 ** Math.floor(log);
-  const n = target / pow;
-  const mult = n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10;
-  return Math.max(1, mult * pow);
-}
-
-export function Timeline({ events, selectedSeq, highlight, onSelect }: TimelineProps): JSX.Element {
-  const [scale, setScale] = useState(4); // px per virtual ms
+export function Timeline({ events, selectedSeq, highlight, onSelect }: ChartProps): JSX.Element {
+  const [zoom, setZoom] = useState(1);
+  const { viewport, width: available } = useChart(selectedSeq);
   const { tMin, tMax } = useMemo(() => timeBounds(events), [events]);
   const spans = useMemo(() => partitionSpans(events), [events]);
-
-  const span = Math.min(MAX_RENDERED_SPAN, Math.max(1, tMax - tMin));
-  const tEnd = tMin + span;
-  const innerW = span * scale + PAD_R;
-  const width = PAD_L + innerW;
-  const step = niceStep(span);
-  const ticks: number[] = [];
-  for (let t = Math.ceil(tMin / step) * step; t <= tEnd; t += step) ticks.push(t);
-
-  const clampT = (t: number) => Math.min(tEnd, Math.max(tMin, t));
-  const xOf = (t: number) => PAD_L + (clampT(t) - tMin) * scale;
-  const selected = events.find((e) => e.seq === selectedSeq) ?? null;
-
-  const tAtCursor = (clientX: number, svg: SVGSVGElement): number => {
-    const rect = svg.getBoundingClientRect();
-    const svgX = ((clientX - rect.left) / rect.width) * width;
-    const t = Math.round(tMin + (svgX - PAD_L) / scale);
-    return Math.min(tEnd, Math.max(tMin, t));
-  };
+  const groups = useMemo(() => groupEvents(events), [events]);
+  const rows = KIND_ORDER.filter((kind) => events.some((e) => e.kind === kind));
+  const width = Math.max(160, available) * zoom;
+  const left = available < 500 ? 78 : 96;
+  const right = available < 500 && timeLabel(tMax).length <= 4 ? 20 : 44;
+  const height = TOP + ROW * rows.length + 10;
+  const axis = timeAxis(tMin, tMax, width - left - right);
+  const x = (t: number) => left + axis.position(t);
+  const y = (row: number) => TOP + ROW * (row + 0.5);
+  const selected = events.find((e) => e.seq === selectedSeq);
+  const failure = events.find((e) => e.kind === "invariant-violation");
 
   return (
-    <section className="timeline">
-      <div className="timeline-controls">
-        <label className="zoom">
-          zoom&nbsp;
+    <section className="chart" aria-label="Event timeline">
+      <div className="chart-toolbar">
+        <span>Virtual time (ms)</span>
+        <label>
+          Zoom
           <input
             type="range"
-            min={0.5}
-            max={40}
-            step={0.5}
-            value={scale}
-            onChange={(e) => setScale(parseFloat(e.target.value))}
+            min={1}
+            max={8}
+            value={zoom}
+            onChange={(e) => setZoom(e.target.valueAsNumber)}
           />
-          &nbsp;<code>{scale.toFixed(1)}px/ms</code>
+          {zoom}×
         </label>
-        <span className="hint">click a marker to scrub · here&nbsp;⇣ = virtual ms (simulator clock)</span>
       </div>
-
-      <div className="timeline-scroll">
+      <div className="chart-scroll" ref={viewport}>
         <svg
           width={width}
-          height={H}
+          height={height}
           role="img"
-          aria-label="event timeline"
+          aria-label="Event kinds by virtual time. Use the scrubber to inspect each event."
           onClick={(e) => {
-            const t = tAtCursor(e.clientX, e.currentTarget);
-            // Scrub to the event nearest this virtual time.
-            let nearest = events[0] ?? null;
-            let best = Infinity;
-            for (const ev of events) {
-              const d = Math.abs(ev.t - t);
-              if (d < best) {
-                best = d;
-                nearest = ev;
-              }
-            }
-            if (nearest) onSelect(nearest.seq);
+            const pointer = e.clientX - e.currentTarget.getBoundingClientRect().left;
+            const nearest = events.reduce((best, event) =>
+              Math.abs(x(event.t) - pointer) < Math.abs(x(best.t) - pointer) ? event : best,
+            );
+            onSelect(nearest.seq);
           }}
         >
-          {/* partition bands */}
-          {spans.map((s) => (
-            <rect
-              key={`part-${s.event.seq}`}
-              x={xOf(s.start)}
-              y={TOP}
-              width={Math.max(2, xOf(s.end) - xOf(s.start))}
-              height={MARKER_AREA_H}
-              className="part-band"
-            />
-          ))}
-
-          {/* axis baseline */}
-          <line x1={PAD_L} y1={TOP} x2={width} y2={TOP} className="axis" />
-          {ticks.map((t) => (
-            <g key={`tick-${t}`}>
-              <line x1={xOf(t)} y1={TOP - 6} x2={xOf(t)} y2={TOP} className="axis" />
-              <text x={xOf(t)} y={TOP - 10} className="tick-label">
-                {t}
+          {rows.map((kind, i) => (
+            <g key={kind}>
+              <text x={10} y={y(i) + 4} className="lane-label">
+                {KIND_STYLE[kind].label}
               </text>
+              <line x1={left} x2={width - right} y1={y(i)} y2={y(i)} className="grid" />
             </g>
           ))}
-
-          {/* highlight band for the violation neighborhood */}
-          {highlightSeqRange(events, highlight) !== null && (() => {
-            const r = highlightSeqRange(events, highlight)!;
-            const xs = xOf(r.tStart) - 3;
-            const xe = xOf(r.tEnd) + 3;
-            return <rect x={xs} y={TOP} width={Math.max(4, xe - xs)} height={MARKER_AREA_H} className="highlight-band" />;
-          })()}
-
-          {/* event markers */}
-          {events.map((ev) => {
-            const x = xOf(ev.t);
-            const style = KIND_STYLE[ev.kind];
-            const isViol = ev.kind === "invariant-violation";
-            const isHi = highlight.has(ev.seq);
-            const isSel = ev.seq === selectedSeq;
-            // Row jitter (0..3) so same-time events don't perfectly stack.
-            const row = ev.seq % 4;
-            const y = TOP + 10 + row * ((MARKER_AREA_H - 20) / 4);
+          {axis.ticks.map((tick) => (
+            <g key={tick}>
+              <text x={x(tick)} y={18} textAnchor="middle" className="tick">
+                {timeLabel(tick)}
+              </text>
+              <line x1={x(tick)} x2={x(tick)} y1={TOP} y2={height} className="grid vertical" />
+            </g>
+          ))}
+          {spans.map(({ event, start, end }) => (
+            <rect
+              className="partition-band"
+              key={event.seq}
+              x={x(start)}
+              y={TOP}
+              width={Math.max(2, x(end) - x(start))}
+              height={height - TOP}
+            />
+          ))}
+          {failure && (
+            <line className="failure-line" x1={x(failure.t)} x2={x(failure.t)} y1={TOP} y2={height} />
+          )}
+          {selected && (
+            <line className="playhead" x1={x(selected.t)} x2={x(selected.t)} y1={TOP} y2={height} />
+          )}
+          {groups.map((bucket) => {
+            const event = bucket[0]!;
+            const active = bucket.findIndex((ev) => ev.seq === selectedSeq);
+            const next = bucket[(active + 1) % bucket.length]!;
+            const nearby = bucket.some((ev) => highlight.has(ev.seq));
+            const clustered = bucket.length > 1;
+            const compact = available < 320 && !clustered;
+            const r = clustered ? 11 : compact ? 5 : 6;
+            const count = clustered ? ` · ${bucket.length} events, click to cycle` : "";
             return (
               <g
-                key={ev.seq}
-                className={`marker ${isSel ? "sel" : ""} ${isViol ? "viol" : ""} ${isHi ? "hi" : ""}`}
+                key={event.seq}
+                transform={`translate(${x(event.t)}, ${y(rows.indexOf(event.kind))})`}
+                className="marker"
+                data-selected={active >= 0}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onSelect(ev.seq);
+                  onSelect(next.seq);
                 }}
               >
-                <circle cx={x} cy={y} r={isViol ? 6 : isHi ? 4 : 3} fill={style.color} />
-                <line x1={x} y1={y + 4} x2={x} y2={TOP + MARKER_AREA_H} stroke={style.color} strokeWidth={isViol ? 2.5 : 1} />
-                <title>{`t=${ev.t} seq=${ev.seq} · ${describeEvent(ev)}`}</title>
+                <title>{`${event.t} ms · ${describeEvent(bucket[active] ?? event)}${count}`}</title>
+                <circle r={15} fill="transparent" />
+                {nearby && <circle r={r + (compact ? 3 : 5)} className="near-failure" />}
+                <circle r={r} fill={KIND_STYLE[event.kind].color} className="marker-dot" />
+                {clustered && (
+                  <text textAnchor="middle" y={3.5} className="marker-count">
+                    {bucket.length}
+                  </text>
+                )}
               </g>
             );
           })}
-
-          {/* playhead over the selected event */}
-          {selected && (
-            <line
-              x1={xOf(selected.t)}
-              y1={TOP - 8}
-              x2={xOf(selected.t)}
-              y2={H}
-              className="playhead"
-            />
-          )}
         </svg>
       </div>
-
-      <Legend />
+      <p className="chart-note">
+        {groups.length < events.length &&
+          "Select a numbered marker to cycle through events at the same time. "}
+        {failure && "Rings mark the violation and up to five preceding events."}
+      </p>
     </section>
-  );
-}
-
-function highlightSeqRange(
-  events: TraceEvent[],
-  highlight: Set<number>,
-): { tStart: number; tEnd: number } | null {
-  let tStart = Infinity;
-  let tEnd = -Infinity;
-  for (const ev of events) {
-    if (highlight.has(ev.seq)) {
-      if (ev.t < tStart) tStart = ev.t;
-      if (ev.t > tEnd) tEnd = ev.t;
-    }
-  }
-  if (!Number.isFinite(tStart)) return null;
-  return { tStart, tEnd };
-}
-
-function Legend(): JSX.Element {
-  return (
-    <ul className="legend">
-      {KIND_ORDER.map((k) => {
-        const s = KIND_STYLE[k];
-        return (
-          <li key={k}>
-            <span className="swatch" style={{ background: s.color }} />
-            {s.label}
-          </li>
-        );
-      })}
-    </ul>
   );
 }

@@ -1,106 +1,115 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ParsedCapsule } from "./capsule.js";
+import { networkStats, type MessageFlow } from "./messages.js";
 
-export function MetricsDashboard({
-  capsule,
-  netStats,
-  counts,
-}: {
+interface MetricsProps {
   capsule: ParsedCapsule;
-  netStats: {
-    sends: number;
-    delivers: number;
-    drops: number;
-    dups: number;
-    linkMap: Map<string, { sends: number; delivers: number; drops: number; dups: number }>;
-  };
+  flows: MessageFlow[];
   counts: Map<string, number>;
-}): JSX.Element {
-  const { nodes, trace } = capsule;
-  const totalEvents = trace.events.length;
+}
 
-  const dropRate = netStats.sends > 0 ? (netStats.drops / netStats.sends) * 100 : 0;
-  const dupRate = netStats.sends > 0 ? (netStats.dups / netStats.sends) * 100 : 0;
-  const deliveryRate = netStats.sends > 0 ? ((netStats.delivers + netStats.dups) / netStats.sends) * 100 : 0;
-
-  const crashCount = counts.get("crash") ?? 0;
-  const restartCount = counts.get("restart") ?? 0;
-  const partitionCount = counts.get("partition") ?? 0;
-  const totalFaults = crashCount + restartCount + partitionCount;
+export function MetricsDashboard({ capsule, flows, counts }: MetricsProps): JSX.Element {
+  const { nodes } = capsule;
+  const { total, links } = useMemo(() => networkStats(flows), [flows]);
+  const matrix = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  useEffect(() => {
+    const region = matrix.current;
+    if (!region) return;
+    const observer = new ResizeObserver(() => setScrollable(region.scrollWidth > region.clientWidth));
+    observer.observe(region);
+    return () => observer.disconnect();
+  }, [nodes, total.sends]);
+  const crashes = counts.get("crash") ?? 0;
+  const restarts = counts.get("restart") ?? 0;
+  const partitions = counts.get("partition") ?? 0;
+  const percentage = (value: number) =>
+    total.sends ? `${((value / total.sends) * 100).toFixed(1)}%` : "N/A";
 
   return (
-    <div className="dashboard-container">
-      {/* 1. Metrics Grid */}
-      <div className="dashboard-grid">
-        <div className="dashboard-card">
-          <div className="card-label">Total Events</div>
-          <div className="card-val">{totalEvents}</div>
-          <div className="card-desc">Logged trace steps</div>
+    <section className="metrics" aria-label="Trace metrics">
+      <dl className="metrics-grid">
+        <div>
+          <dt>Delivered</dt>
+          <dd className="positive">{percentage(total.deliveries)}</dd>
+          <dd>
+            {total.deliveries} of {total.sends} {total.sends === 1 ? "message" : "messages"}
+          </dd>
         </div>
-        <div className="dashboard-card">
-          <div className="card-label">Msg Delivery Rate</div>
-          <div className="card-val color-green">{deliveryRate.toFixed(1)}%</div>
-          <div className="card-desc">{netStats.delivers + netStats.dups} messages delivered</div>
+        <div>
+          <dt>Dropped</dt>
+          <dd className="negative">{percentage(total.drops)}</dd>
+          <dd>
+            {total.drops} dropped, {total.unresolved} unresolved
+          </dd>
         </div>
-        <div className="dashboard-card">
-          <div className="card-label">Msg Drop Rate</div>
-          <div className={`card-val ${netStats.drops > 0 ? "color-red" : "color-gray"}`}>
-            {dropRate.toFixed(1)}%
-          </div>
-          <div className="card-desc">{netStats.drops} packets lost</div>
+        <div>
+          <dt>Duplicated</dt>
+          <dd className="caution">{percentage(total.duplicates)}</dd>
+          <dd>
+            {total.duplicates} {total.duplicates === 1 ? "message" : "messages"} delivered twice
+          </dd>
         </div>
-        <div className="dashboard-card">
-          <div className="card-label">Msg Dup Rate</div>
-          <div className={`card-val ${netStats.dups > 0 ? "color-amber" : "color-gray"}`}>
-            {dupRate.toFixed(1)}%
-          </div>
-          <div className="card-desc">{netStats.dups} duplicates injected</div>
+        <div>
+          <dt>Faults and recovery</dt>
+          <dd>{crashes + restarts + partitions}</dd>
+          <dd>
+            {crashes} {crashes === 1 ? "crash" : "crashes"}, {restarts}{" "}
+            {restarts === 1 ? "restart" : "restarts"}, {partitions}{" "}
+            {partitions === 1 ? "partition" : "partitions"}
+          </dd>
         </div>
-        <div className="dashboard-card">
-          <div className="card-label">Faults / Chaos</div>
-          <div className={`card-val ${totalFaults > 0 ? "color-violet" : "color-gray"}`}>
-            {totalFaults}
-          </div>
-          <div className="card-desc">{crashCount} crashes · {partitionCount} partitions</div>
-        </div>
-      </div>
+      </dl>
 
-      {/* 2. Network Link Matrix */}
-      <div className="dashboard-section">
-        <h3 className="section-hdr">Network Link Communication Matrix</h3>
-        <div className="matrix-scroll">
-          <table className="matrix-table">
+      <h3 id="matrix-title">Messages by link</h3>
+      <p>
+        Metrics cover all loaded events. Identical messages are paired in send order.
+        {total.unresolved > 0 && " Unresolved sends may still be in flight when the trace ends."}
+        {scrollable && " Scroll sideways to see all recipients."}
+      </p>
+      {!nodes.length || !total.sends ? (
+        <p>No network links to show.</p>
+      ) : (
+        <div
+          ref={matrix}
+          className="matrix-scroll"
+          role="region"
+          tabIndex={0}
+          aria-labelledby="matrix-title"
+        >
+          <table aria-labelledby="matrix-title">
             <thead>
               <tr>
-                <th>From \ To</th>
+                <th scope="col">Sender / recipient</th>
                 {nodes.map((n) => (
-                  <th key={n}>{n}</th>
+                  <th scope="col" key={n}>
+                    {n}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {nodes.map((src) => (
                 <tr key={src}>
-                  <td className="node-hdr">{src}</td>
+                  <th scope="row">{src}</th>
                   {nodes.map((dst) => {
-                    if (src === dst) {
-                      return <td key={dst} className="cell-self">—</td>;
-                    }
-                    const key = `${src}->${dst}`;
-                    const stats = netStats.linkMap.get(key) ?? { sends: 0, delivers: 0, drops: 0, dups: 0 };
+                    const stats = links.get(src)?.get(dst);
                     return (
-                      <td key={dst} className="matrix-cell">
-                        {stats.sends > 0 ? (
-                          <div>
-                            <div className="cell-sent">{stats.sends} sent</div>
-                            <div className="cell-details">
-                              <span className="color-green">{stats.delivers} ok</span> ·{" "}
-                              {stats.drops > 0 && <span className="color-red">{stats.drops} drop</span>}
-                              {stats.drops === 0 && <span>0 drop</span>}
-                              {stats.dups > 0 && <span className="color-amber"> · {stats.dups} dup</span>}
-                            </div>
-                          </div>
+                      <td key={dst}>
+                        {stats ? (
+                          <>
+                            <strong>{stats.sends} sent</strong>
+                            <span className="positive">{stats.deliveries} delivered</span>
+                            {stats.drops > 0 && <span className="negative">{stats.drops} dropped</span>}
+                            {stats.unresolved > 0 && (
+                              <span className="caution">{stats.unresolved} unresolved</span>
+                            )}
+                            {stats.duplicates > 0 && (
+                              <span className="caution">{stats.duplicates} duplicated</span>
+                            )}
+                          </>
                         ) : (
-                          <span className="cell-empty">no messages</span>
+                          "0 sent"
                         )}
                       </td>
                     );
@@ -110,7 +119,7 @@ export function MetricsDashboard({
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

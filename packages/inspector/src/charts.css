@@ -1,0 +1,77 @@
+.chart {
+  padding: 12px 20px 16px;
+  color: var(--muted);
+}
+.chart-toolbar, .chart-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.chart-toolbar {
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  margin-bottom: 8px;
+}
+.chart-toolbar input { width: 110px; }
+.chart-toolbar button { font-size: 0.8125rem; padding-block: 5px; }
+.copy-fallback {
+  flex-basis: 100%;
+  color: var(--amber);
+}
+.copy-fallback textarea {
+  min-height: 110px;
+  width: 100%;
+  padding: 10px;
+  margin-top: 8px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  color: var(--text);
+  font: 0.8125rem var(--mono);
+}
+.chart-scroll {
+  overflow: auto;
+  touch-action: pan-x pan-y pinch-zoom;
+  overscroll-behavior-inline: contain;
+  scrollbar-color: var(--outline) var(--panel);
+}
+.scroll-hint { color: var(--blue); font-size: 0.8125rem; margin-bottom: 8px; }
+.chart-scroll svg { display: block; }
+.tick { font: 12px var(--mono); fill: var(--muted); }
+.lane-label { font-size: 13px; font-weight: 500; fill: var(--text); }
+.grid { stroke: var(--line); stroke-width: 1; }
+.grid.vertical { stroke-dasharray: 3 5; }
+.chart-note { font-size: 0.8125rem; margin-top: 10px; }
+.chart-note:empty { display: none; }
+.partition-band, .violation-band, .selected-band { pointer-events: none; }
+.partition-band { fill: var(--amber); fill-opacity: 0.12; }
+.violation-band { fill: var(--red); fill-opacity: 0.1; }
+.selected-band { fill: var(--blue); fill-opacity: 0.08; }
+.failure-line { stroke: var(--red); stroke-dasharray: 4 4; stroke-width: 1.5; }
+.playhead { stroke: var(--text); stroke-width: 1.5; }
+.marker { cursor: pointer; }
+.marker-dot { stroke: var(--surface); stroke-width: 1.5; }
+[data-selected="true"] .marker-dot { stroke: var(--text); stroke-width: 2.5; }
+.near-failure { fill: none; stroke: var(--red); stroke-width: 1.2; }
+.marker-count { font: 650 10px var(--mono); fill: var(--surface); }
+
+.sequence-scroll { max-height: min(60vh, 520px); }
+.sequence-head { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.row-target { fill: none; }
+.context-mark { opacity: 0.65; }
+.flow, .active-flow { color: var(--green); stroke-width: 2; }
+.active-flow { color: var(--text); stroke-width: 3; }
+.lost { color: var(--red); }
+.pending { color: var(--amber); }
+.duplicate { color: var(--blue); }
+
+@media (hover: hover) and (pointer: fine) {
+  .marker:hover .marker-dot { stroke: var(--text); stroke-width: 2; }
+  .flow:hover { color: var(--text); stroke-width: 3; }
+}
+@media (max-width: 760px) {
+  .chart { padding: 10px 12px 14px; }
+  .chart-toolbar input { width: 80px; }
+  .copy-fallback textarea { font-size: 1rem; }
+}

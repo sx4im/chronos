@@ -1,0 +1,138 @@
+.trace-header, .outcome, .toolbar, .views, .filters, .scrubber, .event-detail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.trace-header {
+  gap: 6px 22px;
+  padding: 9px 20px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+.trace-header h2 { font-size: 0.875rem; color: var(--text); font-family: var(--mono); font-weight: 600; }
+.trace-header code { color: var(--text); }
+.trace-header .help { margin-left: auto; padding: 4px 6px; font-size: 0.8125rem; }
+.workspace .outcome {
+  gap: 4px 14px;
+  justify-content: space-between;
+  padding: 7px 20px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+}
+.outcome strong { margin-right: 10px; font-weight: 650; }
+.outcome p { margin-top: 4px; }
+.outcome button { color: inherit; font-size: 0.8125rem; padding: 4px 6px; }
+.outcome.violation { color: var(--red); background: var(--red-tint); }
+.workspace .warning { color: var(--amber); background: var(--amber-tint); padding: 12px 20px; }
+.outcome.passed { color: var(--green); background: var(--green-tint); }
+
+.toolbar { padding: 14px 20px 0; gap: 12px; justify-content: space-between; }
+.views { gap: 8px; }
+.views button {
+  position: relative;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  padding: 8px 10px;
+}
+.views button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.views button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 0;
+  height: 2px;
+  background: var(--blue);
+}
+.search-box {
+  width: min(260px, 100%);
+  background: var(--surface);
+  border-radius: 6px;
+  border: 1px solid var(--outline);
+  font-size: 0.875rem;
+  padding: 7px 12px;
+}
+.search-box::placeholder { color: var(--muted); opacity: 1; }
+.filters { gap: 4px; padding: 12px 20px; }
+.filters button {
+  color: var(--muted);
+  padding: 5px 10px;
+  min-height: 34px;
+  font-size: 0.8125rem;
+  background: transparent;
+  border-color: transparent;
+}
+.filters button[aria-pressed="true"] { color: var(--blue); background: var(--blue-tint); }
+.filters button[aria-pressed="true"] span { color: inherit; }
+.filters span { color: var(--muted); }
+.swatch { width: 8px; height: 8px; border-radius: 50%; }
+
+.event-controls { border-block: 1px solid var(--line); background: var(--panel); }
+.scrubber { gap: 8px; padding: 10px 20px; font-family: var(--mono); font-size: 0.8125rem; }
+.scrubber button {
+  min-width: 36px;
+  padding: 2px 7px;
+}
+.previous-icon { transform: rotate(180deg); }
+.scrubber span { padding-inline: 8px; }
+.workspace input[type="range"] { margin: 0; accent-color: var(--blue); cursor: pointer; min-height: 30px; }
+.workspace input[type="range"]:disabled { cursor: default; }
+.scrubber input { flex: 1; min-width: 90px; }
+.event-detail {
+  gap: 6px 18px;
+  padding: 0 20px 12px;
+  font-size: 0.8125rem;
+}
+.event-detail code { color: var(--muted); }
+.event-detail span {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  max-height: 8lh;
+  overflow: auto;
+}
+
+dialog {
+  background: var(--surface);
+  color: var(--text);
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: min(94vw, 480px);
+}
+dialog::backdrop { background: #17181670; }
+dialog header, dialog dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 8px;
+}
+dialog h2 { font-size: 1.125rem; font-weight: 600; }
+dialog dl div + div { border-top: 1px solid var(--line); }
+dialog dd { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 760px) {
+  .toolbar, .filters, .trace-header, .workspace .outcome, .scrubber, .event-detail {
+    padding-inline: 12px;
+  }
+  .trace-header { gap: 2px 14px; font-size: 0.8125rem; }
+  .trace-header h2 { flex-basis: calc(100% - 122px); }
+  .trace-header .help { order: -1; margin-left: auto; padding-inline: 3px; }
+  .trace-header h2 { order: -2; }
+  .outcome.violation button { padding-inline: 0; }
+  .views, .search-box { width: 100%; }
+  .views button { flex: 1; padding-inline: 5px; }
+  .search-box { font-size: 1rem; }
+  .event-detail { gap: 6px 12px; }
+  .event-detail span { flex-basis: 100%; }
+}
+@media (max-width: 470px) {
+  .filters button { padding-inline: 6px; gap: 5px; }
+  .scrubber { gap: 6px; }
+  .scrubber span { padding-inline: 2px; }
+  .outcome strong { display: block; }
+  .views { flex-wrap: nowrap; gap: 4px; }
+  .views button { padding-inline: 1px; font-size: 0.8125rem; }
+  dialog { padding: 12px; }
+  dialog h2 { font-size: 1.0625rem; }
+}

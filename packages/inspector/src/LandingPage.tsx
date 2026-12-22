@@ -1,124 +1,120 @@
-import {
-  type ReactNode,
-  type ChangeEvent,
-  type DragEvent,
-} from "react";
-import type { ParsedCapsule } from "./capsule.js";
+import { useRef, useState, type ReactNode } from "react";
 import { CHRONOS_VERSION } from "./version.js";
+import { ThemeSelect } from "./ThemeSelect.js";
 import { ChronosLogo } from "./ChronosLogo.js";
-import {
-  GithubIcon,
-  ArrowRightIcon,
-  ChevronDownIcon,
-} from "./Icons.js";
+import { GithubIcon, ChevronDownIcon } from "./Icons.js";
 
-type LoadResult = { ok: true; capsule: ParsedCapsule; filename: string } | { ok: false; error: string };
+interface LandingProps {
+  demo: boolean;
+  onOpen: (file: File) => void;
+  onDemo: () => void;
+  children: ReactNode;
+}
 
-export function LandingPage({
-  result,
-  dragOver,
-  onDragOver,
-  onDragLeave,
-  onDrop,
-  onFileChange,
-  loadDemo,
-  children,
-}: {
-  result: LoadResult;
-  dragOver: boolean;
-  onDragOver: (e: DragEvent) => void;
-  onDragLeave: () => void;
-  onDrop: (e: DragEvent) => void;
-  onFileChange: (e: ChangeEvent<HTMLInputElement>) => void;
-  loadDemo: () => void;
-  children?: ReactNode;
-}): JSX.Element {
+export function LandingPage({ demo, onOpen, onDemo, children }: LandingProps): JSX.Element {
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const workspace = useRef<HTMLElement>(null);
 
+  function inspectDemo(): void {
+    workspace.current?.focus({ preventScroll: true });
+    workspace.current?.scrollIntoView({ block: "start" });
+  }
+
+  function open(file: File | undefined): void {
+    if (!file) return;
+    onOpen(file);
+    workspace.current?.focus();
+  }
 
   return (
     <div
-      className={`landing-page ${dragOver ? "dragover" : ""}`}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      className="landing-page"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (e.dataTransfer.types.includes("Files")) setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) {
+          setDragging(false);
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        open(e.dataTransfer.files[0]);
+      }}
     >
-      {/* 1. Hero Section (Navy Hero #02093a) */}
-      <section className="hero-section">
-        <div className="hero-glow" />
+      {dragging && <div className="drop-overlay">Drop a capsule JSON file to inspect it</div>}
+      <input
+        type="file"
+        ref={picker}
+        accept=".json,application/json"
+        aria-label="Capsule JSON file"
+        hidden
+        onChange={(e) => {
+          open(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
 
-        {/* Top Navigation */}
-        <nav className="top-nav">
-          <div className="nav-brand" onClick={loadDemo}>
-            <ChronosLogo size={28} />
-            <span className="nav-title">Chronos</span>
-            <span className="nav-version">v{CHRONOS_VERSION}</span>
+      <a className="skip-link" href="#workspace">
+        Skip to the trace
+      </a>
+      <nav className="top-nav" aria-label="Main">
+        <div className="nav-brand">
+          <ChronosLogo size={27} />
+          Chronos <span className="nav-version">v{CHRONOS_VERSION}</span>
+        </div>
+        <div className="nav-links">
+          <a href="https://docs-site-chronos.vercel.app/guide/quickstart" target="_blank" rel="noreferrer">
+            Quickstart
+          </a>
+          <a href="https://github.com/sx4im/chronos" target="_blank" rel="noreferrer" aria-label="GitHub">
+            <GithubIcon aria-hidden="true" />
+            <span>GitHub</span>
+          </a>
+          <ThemeSelect />
+        </div>
+      </nav>
+
+      <main>
+        <div className={demo ? "intro" : "intro compact"}>
+          <div>
+            <h1>Trace inspector</h1>
+            {demo && (
+              <p>In this recorded demo, dropped and duplicate messages leave three counters out of sync.</p>
+            )}
           </div>
-
-          <div className="nav-links">
-            <a href="https://github.com/sx4im/chronos" target="_blank" rel="noreferrer" className="nav-link" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-              <GithubIcon /> GitHub
-            </a>
-          </div>
-
-          <div className="nav-actions">
-            <button className="btn-primary" onClick={loadDemo}>
-              Try Demo Capsule
+          <div className="file-actions">
+            <button type="button" className="btn-primary" onClick={() => picker.current?.click()}>
+              Open capsule
             </button>
-            <label>
-              <input type="file" accept=".json,application/json" onChange={onFileChange} hidden />
-              <span className="btn-secondary">Load Capsule JSON...</span>
-            </label>
-          </div>
-        </nav>
-
-        {/* Hero Content */}
-        <div className="hero-content" id="overview">
-          <h1 className="hero-title">
-            Find the race condition.<br />Replay it forever.
-          </h1>
-          <p className="hero-subtitle">
-            Chronos virtualizes discrete time, seeded randomness (<code>xoshiro256**</code>), and simulated transport. Sweep thousands of seeds in Vitest and replay bugs bit-identically from a single integer seed.
-          </p>
-          <div className="hero-actions">
-            <button className="btn-primary" onClick={loadDemo}>
-              Explore Interactive Workspace <ChevronDownIcon />
-            </button>
-            <label>
-              <input type="file" accept=".json,application/json" onChange={onFileChange} hidden />
-              <span className="btn-secondary">Drop or Open Capsule</span>
-            </label>
+            {demo ? (
+              <button type="button" className="quiet" onClick={inspectDemo}>
+                Inspect demo <ChevronDownIcon aria-hidden="true" />
+              </button>
+            ) : (
+              <button type="button" onClick={onDemo}>
+                Load demo
+              </button>
+            )}
           </div>
         </div>
 
-        {/* 2. Floating Product Workspace Card */}
-        <div className="workspace-mockup">
-          <div className="mockup-header">
-            <div className="mockup-controls">
-              <span className="dot red" />
-              <span className="dot yellow" />
-              <span className="dot green" />
-            </div>
-            <div className="mockup-title">
-              <span>Time-Travel Inspector — {result.ok ? result.filename : "No Capsule Loaded"}</span>
-              {result.ok && result.capsule.trace.result === "violation" && (
-                <span className="mockup-badge">INVARIANT VIOLATION</span>
-              )}
-            </div>
-            <label>
-              <input type="file" accept=".json,application/json" onChange={onFileChange} hidden />
-              <span style={{ fontSize: "12px", cursor: "pointer", color: "var(--color-accent-blue)", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                Change Capsule <ArrowRightIcon style={{ width: "12px", height: "12px" }} />
-              </span>
-            </label>
-          </div>
-
-          <div className="inspector-body">
-            {children}
-          </div>
-        </div>
-      </section>
-
-
+        <section
+          className="workspace"
+          aria-label="Time-travel inspector"
+          id="workspace"
+          tabIndex={-1}
+          ref={workspace}
+        >
+          {children}
+        </section>
+        <p className="file-hint">
+          Drop a capsule JSON file anywhere to open it. Your file stays in this browser.
+        </p>
+      </main>
     </div>
   );
 }

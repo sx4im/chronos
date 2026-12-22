@@ -1,31 +1,17 @@
-// Sequence diagram view (Phase 4.2) — vertical lanes per node, time flowing
-// DOWN, arrows for send→deliver. The distinct fault styles are the point:
-//   delivered  → solid green arrow with a head.
-//   dropped    → dashed red arrow that breaks before the far lane, marked ✕
-//                (the message left its origin but the net lost it — random
-//                drop, or the destination was partitioned/down).
-//   duplicated → a second, ghosted dashed arrow for the net's extra delivery.
-// Partitions span their node groups as an amber band; crashes/restarts mark
-// their lane. Selection is shared with the Timeline (same selectedSeq).
-
 import { useMemo, useState } from "react";
-import type { TraceEvent } from "@sx4im/chronos-core";
-import { pairMessages, partitionSpans, describeEvent, timeBounds, MAX_RENDERED_SPAN } from "./capsule.js";
+import { describeEvent } from "./capsule.js";
+import { timeLabel, useChart, type ChartProps } from "./chart.js";
 import { KIND_STYLE } from "./colors.js";
+import { indexFlows, type MessageFlow } from "./messages.js";
+import { sequenceRows } from "./sequence.js";
+import { CopyMermaid } from "./CopyMermaid.js";
 
-interface SequenceDiagramProps {
-  events: TraceEvent[];
+const HEADER = 40;
+
+interface SequenceProps extends ChartProps {
   nodes: string[];
-  selectedSeq: number | null;
-  highlight: Set<number>;
-  onSelect: (seq: number) => void;
+  flows: MessageFlow[];
 }
-
-const HEADER = 36;
-const PAD_L = 56;
-const PAD_R = 24;
-const PAD_B = 24;
-const LANE_W = 110;
 
 export function SequenceDiagram({
   events,
@@ -33,240 +19,199 @@ export function SequenceDiagram({
   selectedSeq,
   highlight,
   onSelect,
-}: SequenceDiagramProps): JSX.Element {
-  const [vScale, setVScale] = useState(3); // px per virtual ms (vertical=time)
-  const { tMin, tMax } = useMemo(() => timeBounds(events), [events]);
-  const flows = useMemo(() => pairMessages(events), [events]);
-  const spans = useMemo(() => partitionSpans(events), [events]);
-
-  const span = Math.min(MAX_RENDERED_SPAN, Math.max(1, tMax - tMin));
-  const tEnd = tMin + span;
-  const laneX = (id: string): number => {
-    const i = nodes.indexOf(id);
-    if (i === -1) return PAD_L + nodes.length * LANE_W + LANE_W / 2; // unknown → right void
-    return PAD_L + i * LANE_W + LANE_W / 2;
-  };
-  const clampT = (t: number) => Math.min(tEnd, Math.max(tMin, t));
-  const yOf = (t: number) => HEADER + (clampT(t) - tMin) * vScale;
-  const height = HEADER + span * vScale + PAD_B;
-  const width = PAD_L + nodes.length * LANE_W + PAD_R;
-
-  const selHits = (seqs: number[]): boolean => seqs.some((s) => s === selectedSeq);
+  flows,
+}: SequenceProps): JSX.Element {
+  const [spacing, setSpacing] = useState(32);
+  const { viewport, width: available } = useChart(selectedSeq);
+  const bySeq = useMemo(() => indexFlows(flows), [flows]);
+  const rows = useMemo(() => sequenceRows(events, bySeq), [events, bySeq]);
+  const indices = new Map(nodes.map((id, index) => [id, index]));
+  const unknown = rows.some(
+    ({ event: e }) =>
+      ("nodeId" in e && e.nodeId !== undefined && !indices.has(e.nodeId)) ||
+      ("from" in e && (!indices.has(e.from) || !indices.has(e.to))),
+  );
+  const lanes = unknown || !nodes.length ? [...nodes, "Other"] : nodes;
+  const compact = available < 500 && lanes.every((id) => id.length <= 7);
+  const left = compact && rows.every(({ event }) => timeLabel(event.t).length <= 4) ? 46 : 84;
+  const laneWidth = Math.max(compact ? 70 : 114, (available - left - 4) / lanes.length);
+  const width = left + lanes.length * laneWidth;
+  const height = (rows.length + 1) * spacing;
+  const lane = (i: number) => left + (i + 0.5) * laneWidth;
+  const x = (id: string) => lane(indices.get(id) ?? nodes.length);
+  const positions = new Map(rows.map(({ event }, i) => [event.seq, (i + 1) * spacing]));
+  const y = (seq: number) => positions.get(seq)!;
 
   return (
-    <section className="sequence">
-      <div className="timeline-controls">
-        <label className="zoom">
-          zoom&nbsp;
+    <section className="chart" aria-label="Sequence diagram">
+      <div className="chart-toolbar">
+        <label>
+          Row spacing
           <input
             type="range"
-            min={0.5}
-            max={20}
-            step={0.5}
-            value={vScale}
-            onChange={(e) => setVScale(parseFloat(e.target.value))}
+            min={24}
+            max={64}
+            step={4}
+            value={spacing}
+            onChange={(e) => setSpacing(e.target.valueAsNumber)}
           />
-          &nbsp;<code>{vScale.toFixed(1)}px/ms</code>
         </label>
-        <span className="hint">solid = delivered · dashed-red ✕ = dropped · ghosted = duplicated</span>
+        <CopyMermaid rows={rows} bySeq={bySeq} />
       </div>
-
-      <div className="timeline-scroll">
-        <svg width={width} height={height} role="img" aria-label="message sequence diagram">
-          {/* lane headers + vertical lifelines */}
-          {nodes.map((id, i) => {
-            const x = PAD_L + i * LANE_W + LANE_W / 2;
+      {width > available && <p className="scroll-hint">Scroll sideways to see more nodes.</p>}
+      <div
+        className="chart-scroll sequence-scroll"
+        ref={viewport}
+        role="region"
+        aria-label="Scrollable sequence diagram"
+        tabIndex={0}
+      >
+        <svg width={width} height={HEADER} className="sequence-head" aria-hidden="true">
+          <text x={12} y={25} className="tick">
+            ms
+          </text>
+          {lanes.map((id, i) => (
+            <text key={i} x={lane(i)} y={25} textAnchor="middle" className="lane-label">
+              <title>{id}</title>
+              {id.length > 12 ? id.slice(0, 11) + "…" : id}
+            </text>
+          ))}
+        </svg>
+        <svg
+          width={width}
+          height={height}
+          role="img"
+          aria-label="Messages and node activity in trace order"
+        >
+          {lanes.map((_, i) => (
+            <line key={i} x1={lane(i)} x2={lane(i)} y1={0} y2={height} className="grid vertical" />
+          ))}
+          {rows.map(({ event, selectSeq }) => {
+            const row = y(event.seq);
+            const isActive = event.seq === selectedSeq;
+            const violation = event.kind === "invariant-violation";
+            const partition = event.kind === "partition";
+            const cx =
+              "from" in event
+                ? x(event.kind === "send" ? event.from : event.to)
+                : "nodeId" in event && event.nodeId !== undefined
+                  ? x(event.nodeId)
+                  : left;
+            const style = KIND_STYLE[event.kind];
+            const flow = bySeq.get(event.seq);
+            const flowSelected = flow && selectedSeq !== null && bySeq.get(selectedSeq) === flow;
+            const context = selectSeq !== event.seq;
             return (
-              <g key={`lane-${id}`}>
-                <rect x={PAD_L + i * LANE_W + 4} y={4} width={LANE_W - 8} height={HEADER - 10} rx={4} className="lane-head" />
-                <text x={x} y={HEADER - 14} textAnchor="middle" className="lane-label">
-                  {id}
+              <g key={event.seq} className="marker" onClick={() => onSelect(selectSeq)}>
+                <title>{`seq ${event.seq} · ${event.t} ms · ${describeEvent(event)}`}</title>
+                <rect
+                  x={0}
+                  width={width}
+                  y={row - spacing / 2}
+                  height={spacing}
+                  className={
+                    violation
+                      ? "violation-band"
+                      : partition
+                        ? "partition-band"
+                        : isActive
+                          ? "selected-band"
+                          : "row-target"
+                  }
+                />
+                <text x={8} y={row + 4} className="tick">
+                  {timeLabel(event.t)}
                 </text>
-                <line x1={x} y1={HEADER} x2={x} y2={height} className="lifeline" />
-              </g>
-            );
-          })}
-
-          {/* invariant-violation band (full width) */}
-          {events
-            .filter((e) => e.kind === "invariant-violation")
-            .map((e) => (
-              <g key={`viol-${e.seq}`} onClick={() => onSelect(e.seq)} className="viol-area" role="button">
-                <rect x={PAD_L} y={yOf(e.t) - 2} width={nodes.length * LANE_W} height={6} className="viol-band" />
-                <text x={width - PAD_R} y={yOf(e.t) - 6} textAnchor="end" className="viol-label">
-                  ✕ {e.name}
-                </text>
-                <title>{describeEvent(e)}</title>
-              </g>
-            ))}
-
-          {/* partition bands across the involved lanes */}
-          {spans.map((s) => {
-            // A partition with no members has no band to draw, and spreading an
-            // empty array into Math.min/max yields ±Infinity — which renders as
-            // invalid SVG geometry rather than nothing.
-            const lanes = s.event.groups.flat().map((n) => laneX(n));
-            if (lanes.length === 0) return null;
-            const xs = Math.min(...lanes) - 16;
-            const xe = Math.max(...lanes) + 16;
-            return (
-              <rect
-                key={`part-${s.event.seq}`}
-                x={xs}
-                y={yOf(s.start)}
-                width={xe - xs}
-                height={Math.max(2, yOf(s.end) - yOf(s.start))}
-                className="part-band"
-              >
-                <title>partition until t={s.end}</title>
-              </rect>
-            );
-          })}
-
-          {/* node lifecycle markers */}
-          {events
-            .filter((e) => e.kind === "crash" || e.kind === "restart")
-            .map((e) => {
-              const x = laneX(e.nodeId);
-              const y = yOf(e.t);
-              const c = KIND_STYLE[e.kind].color;
-              return (
-                <g key={`life-${e.seq}`} onClick={() => onSelect(e.seq)} className="life-marker" role="button">
-                  <circle cx={x} cy={y} r={7} fill={c} />
-                  <text x={x} y={y + 3.5} textAnchor="middle" className="life-glyph">
-                    {e.kind === "crash" ? "✕" : "↻"}
-                  </text>
-                  <title>{describeEvent(e)}</title>
+                {event.kind === "send" && flow && (
+                  <g className={flowSelected ? "active-flow" : "flow"}>
+                    {flow.status === "dropped" || flow.status === "unresolved" ? (
+                      <Arrow
+                        from={cx}
+                        to={x(event.to)}
+                        y1={row}
+                        y2={flow.partitionDrop ? y(flow.partitionDrop.seq) : row + 8}
+                        lost={flow.status === "dropped"}
+                        pending={flow.status === "unresolved"}
+                      />
+                    ) : (
+                      flow.delivers.map((delivery, i) => (
+                        <Arrow
+                          key={delivery.seq}
+                          from={cx}
+                          to={x(event.to)}
+                          y1={row}
+                          y2={y(delivery.seq)}
+                          duplicate={i > 0}
+                        />
+                      ))
+                    )}
+                  </g>
+                )}
+                <g
+                  data-selected={isActive}
+                  className={context ? "context-mark" : ""}
+                  transform={`translate(${cx}, ${row})`}
+                >
+                  {highlight.has(event.seq) && <circle r={11} className="near-failure" />}
+                  <circle r={6} className="marker-dot" fill={style.color} />
+                  {event.kind !== "deliver" && event.kind !== "send" && (
+                    <text x={14} y={4} className="lane-label">
+                      {style.label}
+                    </text>
+                  )}
                 </g>
-              );
-            })}
-
-          {/* message arrows (sends → deliveries) */}
-          {flows.map((f) => {
-            const xFrom = laneX(f.send.from);
-            const ySend = yOf(f.send.t);
-            const isSel = selHits([f.send.seq, ...f.delivers.map((d) => d.seq)]) || highlight.has(f.send.seq);
-            return (
-              <g key={`flow-${f.id}`} className={isSel ? "flow sel" : "flow"}>
-                <circle cx={xFrom} cy={ySend} r={3} fill={KIND_STYLE.send.color} />
-                {f.status === "dropped" && (
-                  <DroppedArrow xFrom={xFrom} xTo={laneX(f.send.to)} ySend={ySend} />
-                )}
-                {f.status === "delivered" && f.delivers[0] && (
-                  <Arrow xFrom={xFrom} xTo={laneX(f.delivers[0].to)} ySend={ySend} yTo={yOf(f.delivers[0].t)} />
-                )}
-                {f.status === "duplicated" &&
-                  f.delivers.map((d, i) => (
-                    <Arrow
-                      key={`dup-${i}`}
-                      xFrom={xFrom}
-                      xTo={laneX(d.to)}
-                      ySend={ySend}
-                      yTo={yOf(d.t)}
-                      ghosted={i > 0}
-                    />
-                  ))}
-                <title>
-                  {`t=${f.send.t} → ${f.status}\n${describeEvent(f.send)}`}
-                </title>
               </g>
             );
           })}
         </svg>
       </div>
+      <p className="chart-note">
+        Solid arrows show deliveries. Dashed arrows show duplicates. A red cross marks a drop. An amber
+        circle marks an unresolved send.
+        {rows.length > events.length && " Faded markers show the other end of a matching message."}
+      </p>
     </section>
   );
 }
 
-/** A solid green arrow from the send origin down/across to the deliver lane. */
 function Arrow({
-  xFrom,
-  xTo,
-  ySend,
-  yTo,
-  ghosted = false,
+  from,
+  to,
+  y1,
+  y2,
+  lost,
+  pending,
+  duplicate,
 }: {
-  xFrom: number;
-  xTo: number;
-  ySend: number;
-  yTo: number;
-  ghosted?: boolean;
+  from: number;
+  to: number;
+  y1: number;
+  y2: number;
+  lost?: boolean;
+  pending?: boolean;
+  duplicate?: boolean;
 }): JSX.Element {
-  const color = KIND_STYLE.deliver.color;
-  if (xFrom === xTo) {
-    // Self-message: a short leftward loop and back to the same lane.
-    const bx = xFrom - 16;
-    return (
-      <g>
-        <path
-          d={`M ${xFrom} ${ySend} C ${bx} ${ySend}, ${bx} ${yTo}, ${xFrom} ${yTo}`}
-          fill="none"
-          stroke={color}
-          strokeWidth={ghosted ? 1.5 : 2}
-          strokeDasharray={ghosted ? "5 4" : undefined}
-          opacity={ghosted ? 0.4 : 1}
-        />
-        <ArrowHead x={xFrom} y={yTo} color={color} />
-      </g>
-    );
-  }
-  const midY = (ySend + yTo) / 2;
+  const self = from === to;
+  const sign = from <= to ? 1 : -1;
+  const end = self ? to - 10 : to - sign * 10;
+  const d = self
+    ? `M${from} ${y1} C${from - 48} ${y1}, ${from - 48} ${y2}, ${end} ${y2}`
+    : `M${from} ${y1} C${from} ${y2}, ${to - sign * 56} ${y2}, ${end} ${y2}`;
   return (
-    <g>
+    <g className={lost ? "lost" : pending ? "pending" : duplicate ? "duplicate" : ""}>
       <path
-        d={`M ${xFrom} ${ySend} C ${xFrom} ${midY}, ${xTo} ${midY}, ${xTo} ${yTo}`}
+        d={d}
         fill="none"
-        stroke={color}
-        strokeWidth={ghosted ? 1.5 : 2}
-        strokeDasharray={ghosted ? "5 4" : undefined}
-        opacity={ghosted ? 0.4 : 1}
+        stroke="currentColor"
+        strokeDasharray={lost || pending || duplicate ? "5 4" : undefined}
       />
-      <ArrowHead x={xTo} y={yTo} color={color} sideways={xTo > xFrom ? "right" : "left"} />
+      {pending ? (
+        <circle cx={end} cy={y2} r={4} fill="none" stroke="currentColor" />
+      ) : lost ? (
+        <path d={`M${end - 4} ${y2 - 4}l8 8m0 -8l-8 8`} stroke="currentColor" />
+      ) : (
+        <path d={`M${end} ${y2}l${-sign * 8} -4v8z`} fill="currentColor" />
+      )}
     </g>
   );
-}
-
-/** A dashed red arrow that breaks before the destination, marked ✕ — the
- * message left but never landed (drop / lost in flight). */
-function DroppedArrow({ xFrom, xTo, ySend }: { xFrom: number; xTo: number; ySend: number }): JSX.Element {
-  const breakY = ySend + 16;
-  const color = "#b91c1c";
-  const self = xFrom === xTo;
-  const tip = self ? xFrom : xTo;
-  const path = self
-    ? `M ${xFrom} ${ySend} C ${xFrom - 16} ${ySend}, ${xFrom - 16} ${breakY}, ${xFrom} ${breakY}`
-    : `M ${xFrom} ${ySend} C ${xFrom} ${breakY}, ${tip} ${breakY}, ${tip} ${breakY}`;
-  return (
-    <g className="dropped">
-      <path d={path} fill="none" stroke={color} strokeWidth={2} strokeDasharray="5 4" />
-      <text x={tip} y={breakY + 1} textAnchor="middle" className="drop-x">
-        ✕
-      </text>
-    </g>
-  );
-}
-
-/** Small triangular arrowhead drawn as a polygon (keeps the SVG self-contained
- * — no <defs>/<marker> reference needed across the two views). Points "down" by
- * default; `sideways` flips it into a horizontal head for cross-lane arrivals. */
-function ArrowHead({
-  x,
-  y,
-  color,
-  sideways,
-}: {
-  x: number;
-  y: number;
-  color: string;
-  sideways?: "left" | "right";
-}): JSX.Element {
-  let pts: string;
-  if (sideways === "right") {
-    pts = `${x - 7},${y - 4} ${x},${y} ${x - 7},${y + 4}`;
-  } else if (sideways === "left") {
-    pts = `${x + 7},${y - 4} ${x},${y} ${x + 7},${y + 4}`;
-  } else {
-    pts = `${x - 4},${y - 7} ${x},${y} ${x + 4},${y - 7}`;
-  }
-  return <polygon points={pts} fill={color} />;
 }

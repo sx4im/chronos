@@ -1,0 +1,20 @@
+{
+  "chronosVersion": "0.3.0",
+  "seed": "77",
+  "nodes": ["a", "b"],
+  "config": {},
+  "maxSteps": 100,
+  "invariant": { "name": "at most one receipt", "detail": "received the same message twice" },
+  "trace": {
+    "seed": "77",
+    "nodes": ["a", "b"],
+    "config": {},
+    "result": "violation",
+    "events": [
+      { "seq": 0, "t": 1e24, "kind": "send", "from": "a", "to": "b", "summary": "hello" },
+      { "seq": 1, "t": 1e24, "kind": "deliver", "from": "a", "to": "b", "summary": "hello" },
+      { "seq": 2, "t": 1e24, "kind": "deliver", "from": "a", "to": "b", "summary": "hello" },
+      { "seq": 3, "t": 1e24, "kind": "invariant-violation", "name": "at most one receipt", "detail": "received the same message twice" }
+    ]
+  }
+}
