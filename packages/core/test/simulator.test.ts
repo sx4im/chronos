@@ -168,6 +168,7 @@ describe("Simulator", () => {
       maxLatency: 40,
       dropProb: 0.25,
       dupProb: 0.15,
+      burstDrop: { p: 0.1, r: 0.3 },
     };
     const sim = new Simulator({
       seed: 1n,
@@ -182,11 +183,14 @@ describe("Simulator", () => {
     const snapshot = sim.configSnapshot();
     expect(snapshot.network).toEqual(customConfig);
     snapshot.network.minLatency = 0;
+    snapshot.network.burstDrop!.p = 1;
     snapshot.chaos.crashProb = 1;
     expect(customConfig.minLatency).toBe(20);
+    expect(customConfig.burstDrop.p).toBe(0.1);
     expect(sim.chaosConfig.crashProb).toBe(0);
     customConfig.dupProb = 1;
-    expect(r.trace.config).toMatchObject({ network: { dupProb: 0.15 } });
+    customConfig.burstDrop.r = 0;
+    expect(r.trace.config).toMatchObject({ network: { dupProb: 0.15, burstDrop: { r: 0.3 } } });
   });
 
   it("settle returns SchedulerRunResult with completion and step count", async () => {

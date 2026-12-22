@@ -1,20 +1,19 @@
 // @sx4im/chronos-net — fault-injection network tests (Phase 3.1).
 //
-// Proves the three fault modes (drop / partition / duplicate) behave as
-// specified and that everything is deterministic per seed. The fault-injecting
+// Proves fault behavior and deterministic replay per seed. The fault-injecting
 // SimNetwork is injected into core's Simulator via `netFactory`; core itself
 // never imports this package, so the dependency graph stays acyclic
 // (net → core).
 
 import { describe, it, expect } from "vitest";
-import { Simulator, type Trace } from "@sx4im/chronos-core";
-import { SimNetwork } from "@sx4im/chronos-net";
+import { Simulator, type Trace, type NetworkConfig } from "@sx4im/chronos-core";
+import { SimNetwork, simNetwork } from "@sx4im/chronos-net";
 
 /** Build a Simulator whose network is @sx4im/chronos-net's fault-injecting SimNetwork. */
 function simWithFaults(
   seed: bigint,
   nodes: string[],
-  config: { minLatency: number; maxLatency: number; dropProb: number; dupProb: number },
+  config: NetworkConfig,
   onReceive?: (from: string, payload: unknown, to: string) => void,
 ): Simulator {
   const sim = new Simulator({
@@ -30,6 +29,80 @@ function simWithFaults(
 }
 
 describe("@sx4im/chronos-net SimNetwork", () => {
+  it("tracks good and bad states separately per directed link, even with overlapping IDs", async () => {
+    const burstDrop = { p: 1, r: 1 };
+    const sim = new Simulator({
+      seed: 1, nodes: ["a", "b->c", "a->b", "c"], netFactory: simNetwork, network: { burstDrop },
+    });
+    burstDrop.p = 0;
+    const links = [["a", "b->c"], ["b->c", "a"], ["a->b", "c"], ["a", "c"]] as const;
+    for (const i of [0, 1]) {
+      for (const [from, to] of links) sim.net.send(from, to, i);
+    }
+    const { trace } = await sim.run();
+    expect(trace.events.filter(e => e.kind === "send").map(e => e.summary)).toEqual([
+      ...links.map(() => "dropped by burst 0"),
+      ...links.map(() => "1"),
+    ]);
+    expect(trace.events.filter(e => e.kind === "deliver")).toHaveLength(links.length);
+  });
+
+  it("uses lossProbBad in a burst and dropProb after recovery", async () => {
+    const sim = new Simulator({
+      seed: 1, nodes: ["a", "b"], netFactory: simNetwork,
+      network: { dropProb: 1, burstDrop: { p: 1, r: 1, lossProbBad: 0 } },
+    });
+    sim.net.send("a", "b", 0);
+    sim.net.send("a", "b", 1);
+    const { trace } = await sim.run();
+    expect(trace.events.filter(e => e.kind === "deliver").map(e => e.summary)).toEqual(["0"]);
+  });
+
+  it("clusters drops more than independent loss at the same expected rate", async () => {
+    const run = async (network: Partial<NetworkConfig>) => {
+      const sim = new Simulator({ seed: 42, nodes: ["a", "b"], netFactory: simNetwork, network });
+      for (let i = 0; i < 512; i++) sim.net.send("a", "b", i);
+      const { trace } = await sim.run();
+      const lost = trace.events.filter(e => e.kind === "send").map(e => e.summary.startsWith("dropped "));
+      const adjacent = lost.filter((drop, i) => drop && lost[i - 1]).length;
+      return { trace, clustered: adjacent / lost.filter(Boolean).length };
+    };
+    const network = { burstDrop: { p: 0.05, r: 0.05 } };
+    const burst = await run(network);
+    expect((await run(network)).trace).toEqual(burst.trace);
+    expect(burst.clustered).toBeGreaterThan(0.85);
+    expect((await run({ dropProb: 0.5 })).clustered).toBeLessThan(0.65);
+  });
+
+  it("corrupts before duplication and isolates both copies from each other and the sender", async () => {
+    const sim = new Simulator({
+      seed: 7, nodes: ["a", "b"], netFactory: simNetwork, network: { corruptProb: 1, dupProb: 1 },
+    });
+    const message = { n: 1 };
+    const seen: number[] = [];
+    sim.nodes[1]!.env.net.onReceive((_, copy) => {
+      expect(copy).toEqual({ corrupted: true, payload: { n: 1 } });
+      seen.push((copy as { payload: typeof message }).payload.n++);
+    });
+    sim.net.send("a", "b", message);
+    message.n = 9;
+    const { trace } = await sim.run();
+    expect(seen).toEqual([1, 1]);
+    expect(message.n).toBe(9);
+    expect(trace.events.map(e => e.kind)).toEqual(["send", "deliver", "deliver"]);
+    for (const e of trace.events) expect(e).toMatchObject({ corrupted: true, summary: 'corrupted {"n":1}' });
+  });
+
+  it("does not consume a draw or mark messages for corruptProb=0", async () => {
+    const run = async (options: Partial<NetworkConfig>) => {
+      const network = { dropProb: 0.2, dupProb: 0.2, ...options };
+      const sim = new Simulator({ seed: 42, nodes: ["a", "b"], netFactory: simNetwork, network });
+      for (let i = 0; i < 10; i++) sim.net.send("a", "b", i);
+      return { events: (await sim.run()).trace.events, next: sim.rng.nextFloat() };
+    };
+    expect(await run({ corruptProb: 0 })).toEqual(await run({}));
+  });
+
   it("dropProb=1: every message is dropped and never delivered (across seeds)", async () => {
     for (const seed of [0n, 1n, 2n, 42n]) {
       const received: string[] = [];

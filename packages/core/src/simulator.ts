@@ -41,8 +41,8 @@ export interface SimulatorOptions {
   seed: bigint | number;
   nodes: number | string[];
   /**
-   * Latency config for the core BasicNetwork default. Ignored when a
-   * `netFactory` is provided (the factory owns its own network config).
+   * BasicNetwork uses latency only. An injected factory receives the full
+   * config, including any enabled network faults.
    */
   network?: Partial<NetworkConfig>;
   /**
@@ -98,7 +98,7 @@ export class Simulator {
     this.scheduler = new Scheduler(this.clock, this.rng, opts.beforeStep);
     this.trace = new TraceLogger();
     this.partitions = new PartitionManager();
-    this.networkConfig = { ...DEFAULT_NETWORK, ...opts.network };
+    this.networkConfig = copyNetwork({ ...DEFAULT_NETWORK, ...opts.network });
     this.chaosConfig = {
       partitionProb: opts.chaos?.partitionProb ?? 0,
       crashProb: opts.chaos?.crashProb ?? 0,
@@ -278,12 +278,18 @@ export class Simulator {
   /** Effective settings, including an injected network's own configuration. */
   configSnapshot(): { network: NetworkConfig; chaos: Required<ChaosConfig> } {
     const network = this.net.getConfig?.() ?? this.networkConfig;
-    return { network: { ...network }, chaos: { ...this.chaosConfig } };
+    return { network: copyNetwork(network), chaos: { ...this.chaosConfig } };
   }
 
   private snapshot(result: Trace["result"]): Trace {
     return this.trace.toTrace(String(this.seed), this.configSnapshot(), this.ids(), result);
   }
+}
+
+function copyNetwork(config: NetworkConfig): NetworkConfig {
+  const copy = { ...config };
+  if (copy.burstDrop) copy.burstDrop = { ...copy.burstDrop };
+  return copy;
 }
 
 function makeIds(n: number): string[] {

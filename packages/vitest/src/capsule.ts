@@ -43,12 +43,17 @@ function inUnitInterval(x: unknown, label: string): void {
 
 function validateNetwork(n: unknown): asserts n is NetworkConfig {
   if (!isRecord(n)) fail("`config.network` is not an object");
-  if (!isFiniteNum(n.minLatency)) fail("`config.network.minLatency` is not a finite number");
-  if (!isFiniteNum(n.maxLatency)) fail("`config.network.maxLatency` is not a finite number");
-  if (n.minLatency < 0) fail("`config.network.minLatency` must be >= 0");
-  if (n.maxLatency < n.minLatency) fail("`config.network.maxLatency` must be >= minLatency");
+  if (!isFiniteNum(n.minLatency) || n.minLatency < 0) fail("`config.network.minLatency` must be finite and >= 0");
+  if (!isFiniteNum(n.maxLatency) || n.maxLatency < n.minLatency) fail("`config.network.maxLatency` must be finite and >= minLatency");
   inUnitInterval(n.dropProb, "network.dropProb");
   inUnitInterval(n.dupProb, "network.dupProb");
+  if (n.corruptProb !== undefined) inUnitInterval(n.corruptProb, "network.corruptProb");
+  const burst = n.burstDrop;
+  if (burst === undefined) return;
+  if (!isRecord(burst)) fail("`config.network.burstDrop` is not an object");
+  inUnitInterval(burst.p, "network.burstDrop.p");
+  inUnitInterval(burst.r, "network.burstDrop.r");
+  if (burst.lossProbBad !== undefined) inUnitInterval(burst.lossProbBad, "network.burstDrop.lossProbBad");
 }
 
 function validateChaos(c: unknown): asserts c is Required<ChaosConfig> {
@@ -78,19 +83,17 @@ function validateEvent(e: unknown, i: number): asserts e is TraceEvent {
 
   switch (e.kind) {
     case "timer":
-      if (e.nodeId !== undefined && !isBoundedString(e.nodeId, MAX_NODE_ID)) {
-        fail(`${at}.nodeId must be a string (max ${MAX_NODE_ID} chars) when present`);
-      }
-      return;
     case "wake":
     case "crash":
     case "restart":
+      if (e.kind === "timer" && e.nodeId === undefined) return;
       if (!isBoundedString(e.nodeId, MAX_NODE_ID)) {
         fail(`${at}.nodeId must be a string (max ${MAX_NODE_ID} chars) for kind "${e.kind}"`);
       }
       return;
     case "send":
     case "deliver":
+      if (e.corrupted !== undefined && e.corrupted !== true) fail(`${at}.corrupted must be true when present`);
       if (!isBoundedString(e.from, MAX_NODE_ID) || !isBoundedString(e.to, MAX_NODE_ID)) {
         fail(`${at}.from/.to must be strings (max ${MAX_NODE_ID} chars) for kind "${e.kind}"`);
       }

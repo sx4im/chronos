@@ -1,0 +1,51 @@
+{
+  "chronosVersion": "0.4.1",
+  "seed": "4",
+  "nodes": ["a", "b"],
+  "config": {
+    "network": {
+      "minLatency": 1,
+      "maxLatency": 8,
+      "dropProb": 0,
+      "dupProb": 0,
+      "burstDrop": {"p": 0.45, "r": 0.5, "lossProbBad": 0.8},
+      "corruptProb": 0.5
+    },
+    "chaos": {"partitionProb": 0, "crashProb": 0, "restartProb": 0, "maxPartitionMs": 200, "maxCrashFraction": 0.5}
+  },
+  "maxSteps": 100000,
+  "invariant": {"name": "batch intact", "detail": "check() returned false"},
+  "trace": {
+    "seed": "4",
+    "config": {
+      "network": {
+        "minLatency": 1,
+        "maxLatency": 8,
+        "dropProb": 0,
+        "dupProb": 0,
+        "burstDrop": {"p": 0.45, "r": 0.5, "lossProbBad": 0.8},
+        "corruptProb": 0.5
+      },
+      "chaos": {"partitionProb": 0, "crashProb": 0, "restartProb": 0, "maxPartitionMs": 200, "maxCrashFraction": 0.5}
+    },
+    "nodes": ["a", "b"],
+    "events": [
+      {"kind": "send", "from": "a", "to": "b", "summary": "corrupted 0", "corrupted": true, "t": 0, "seq": 0},
+      {"kind": "send", "from": "a", "to": "b", "summary": "dropped by burst 1", "t": 0, "seq": 1},
+      {"kind": "send", "from": "a", "to": "b", "summary": "dropped by burst 2", "t": 0, "seq": 2},
+      {"kind": "send", "from": "a", "to": "b", "summary": "3", "t": 0, "seq": 3},
+      {"kind": "send", "from": "a", "to": "b", "summary": "corrupted 4", "corrupted": true, "t": 0, "seq": 4},
+      {"kind": "deliver", "from": "a", "to": "b", "summary": "corrupted 4", "corrupted": true, "t": 2, "seq": 5},
+      {"kind": "deliver", "from": "a", "to": "b", "summary": "3", "t": 4, "seq": 6},
+      {"kind": "deliver", "from": "a", "to": "b", "summary": "corrupted 0", "corrupted": true, "t": 8, "seq": 7},
+      {
+        "kind": "invariant-violation",
+        "name": "batch intact",
+        "detail": "check() returned false",
+        "t": 8,
+        "seq": 8
+      }
+    ],
+    "result": "violation"
+  }
+}

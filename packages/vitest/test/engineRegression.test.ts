@@ -4,21 +4,24 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NetworkFactory } from "@sx4im/chronos-core";
-import { SimNetwork } from "@sx4im/chronos-net";
+import { SimNetwork, simNetwork } from "@sx4im/chronos-net";
 import {
   buildSimulator,
   executeScenario,
   expectInvariant,
+  InvalidCapsule,
   readCapsule,
   replayCapsule,
   resolveSeeds,
   runSimTest,
   shrinkCapsule,
   type SimTestBody,
+  validateCapsule,
 } from "../src/index.js";
 import { assertSimTest } from "../src/simTest.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/flush-9.json", import.meta.url));
+const networkFixture = fileURLToPath(new URL("./fixtures/network-4.json", import.meta.url));
 const scheduled: SimTestBody = (sim) => {
   sim.scheduler.schedule(3, () => expectInvariant("scheduled", () => false));
 };
@@ -159,6 +162,40 @@ describe("scenario completion", () => {
 });
 
 describe("replay integrity", () => {
+  it("replays a burst and corrupted deliveries from the recorded network configuration", async () => {
+    const batch: SimTestBody = (sim) => {
+      let intact = 0;
+      sim.nodes[1]!.env.net.onReceive((_, payload) => {
+        if (typeof payload === "number") intact++;
+      });
+      for (let i = 0; i < 5; i++) sim.nodes[0]!.env.net.send("b", i);
+      sim.addInvariant({ name: "batch intact", kind: "liveness", check: () => intact === 5 });
+    };
+    const capsule = await readCapsule(networkFixture);
+    const result = await replayCapsule(capsule, batch, simNetwork);
+    expect(result.reproduced).toBe(true);
+    expect(JSON.stringify(result.trace.events)).toBe(JSON.stringify(capsule.trace.events));
+    expect((await replayCapsule(capsule, batch)).reproduced).toBe(false);
+  });
+
+  it("rejects malformed burst settings, fault probabilities and corruption markers", async () => {
+    const capsule = await readCapsule(networkFixture);
+    const { config } = capsule;
+    const reject = (change: Record<string, unknown>) => {
+      const network = { ...config.network, ...change };
+      expect(() => validateCapsule({ ...capsule, config: { ...config, network } })).toThrow(InvalidCapsule);
+    };
+    for (const burstDrop of [null, [], 1, { p: 1 }, { r: 1 }]) reject({ burstDrop });
+    for (const value of [-0.01, 1.01, NaN, Infinity, null, "1"]) {
+      reject({ corruptProb: value });
+      for (const field of ["p", "r", "lossProbBad"]) {
+        reject({ burstDrop: { p: 1, r: 1, [field]: value } });
+      }
+    }
+    const events = [{ ...capsule.trace.events[0], corrupted: "true" }];
+    expect(() => validateCapsule({ ...capsule, trace: { ...capsule.trace, events } })).toThrow(InvalidCapsule);
+  });
+
   it("retains the active simulation inside callbacks during the final flush", async () => {
     const result = await replayCapsule(fixture, scheduled);
     expect(result.reproduced).toBe(true);

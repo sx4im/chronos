@@ -24,6 +24,11 @@ export interface NetworkConfig {
   maxLatency: number; // ms
   dropProb: number; // 0..1 — honored by @sx4im/chronos-net's SimNetwork; ignored by BasicNetwork
   dupProb: number; // 0..1 — honored by @sx4im/chronos-net's SimNetwork; ignored by BasicNetwork
+  /** SimNetwork enters a bad link with p and recovers with r before each send.
+   * Good links use dropProb. Bad links use lossProbBad (default 1). */
+  burstDrop?: { p: number; r: number; lossProbBad?: number };
+  /** SimNetwork wraps a surviving packet in { corrupted: true, payload } before duplication. */
+  corruptProb?: number;
 }
 
 export const DEFAULT_NETWORK: NetworkConfig = {

@@ -4,13 +4,8 @@
 export type TraceEventInit =
   | { kind: "timer"; nodeId?: string }
   | { kind: "wake"; nodeId: string }
-  | {
-      kind: "deliver";
-      from: string;
-      to: string;
-      summary: string;
-    }
-  | { kind: "send"; from: string; to: string; summary: string }
+  | { kind: "deliver"; from: string; to: string; summary: string; corrupted?: true }
+  | { kind: "send"; from: string; to: string; summary: string; corrupted?: true }
   | { kind: "crash"; nodeId: string }
   | { kind: "restart"; nodeId: string }
   | { kind: "partition"; groups: string[][]; healAt: number }

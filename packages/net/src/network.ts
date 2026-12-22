@@ -37,10 +37,23 @@ export const simNetwork: NetworkFactory = (ctx) =>
   new SimNetwork({ ...ctx, config: ctx.config ?? DEFAULT_NETWORK });
 
 export class SimNetwork {
+  private readonly badLinks = new Set<string>();
+
   constructor(private o: SimNetworkOptions) {}
 
   getConfig(): NetworkConfig {
     return this.o.config;
+  }
+
+  private inBurst(from: string, to: string): boolean {
+    const burst = this.o.config.burstDrop;
+    if (!burst) return false;
+    const link = JSON.stringify([from, to]);
+    const bad = this.badLinks.has(link);
+    if (!this.o.rng.chance(bad ? burst.r : burst.p)) return bad;
+    if (bad) this.badLinks.delete(link);
+    else this.badLinks.add(link);
+    return !bad;
   }
 
   send(from: string, to: string, payload: unknown): void {
@@ -50,28 +63,27 @@ export class SimNetwork {
     if (this.o.partitions.isBlocked(from, to, t)) return;
     // Destination crashed → message is lost.
     if (this.o.isDown?.(to)) return;
-    // Random drop.
-    if (this.o.rng.chance(this.o.config.dropProb)) {
+    const { config, rng } = this.o;
+    const bad = this.inBurst(from, to);
+    if (rng.chance(bad ? config.burstDrop?.lossProbBad ?? 1 : config.dropProb)) {
       this.o.trace.append(t, {
         kind: "send",
         from,
         to,
-        summary: `dropped ${TraceLogger.summarize(payload)}`,
+        summary: `dropped ${bad ? "by burst " : ""}${TraceLogger.summarize(payload)}`,
       });
       return;
     }
 
-    const summary = TraceLogger.summarize(payload);
-    this.o.trace.append(t, { kind: "send", from, to, summary });
+    // chance(0) still consumes a draw. Keep old seeds unchanged when corruption is off.
+    const corrupt = config.corruptProb && rng.chance(config.corruptProb);
+    const summary = `${corrupt ? "corrupted " : ""}${TraceLogger.summarize(payload)}`;
+    const message = { from, to, summary, ...(corrupt && { corrupted: true as const }) };
+    this.o.trace.append(t, { kind: "send", ...message });
 
-    // Defensive clone to guarantee SUT process isolation (nodes must not share payload object references)
-    const clonedPayload = payload !== undefined ? structuredClone(payload) : undefined;
+    const clonedPayload = structuredClone(corrupt ? { corrupted: true, payload } : payload);
 
-    const latency = sampleLatency(
-      this.o.rng,
-      this.o.config.minLatency,
-      this.o.config.maxLatency
-    );
+    const latency = sampleLatency(rng, config.minLatency, config.maxLatency);
     const deliver = (copy: unknown) => () => {
       // Re-check at delivery time: a node may have crashed after the send.
       if (this.o.isDown?.(to)) return;
@@ -79,26 +91,21 @@ export class SimNetwork {
       if (this.o.partitions.isBlocked(from, to, now)) {
         this.o.trace.append(now, {
           kind: "deliver",
-          from,
-          to,
+          ...message,
           summary: `dropped by partition ${summary}`,
         });
         return;
       }
       // Trace before the handler runs: anything it sends must follow its cause.
-      this.o.trace.append(now, { kind: "deliver", from, to, summary });
+      this.o.trace.append(now, { kind: "deliver", ...message });
       return this.o.deliver({ from, to, payload: copy });
     };
     const meta: ScheduleMeta = { kind: "deliver", nodeId: to, from, to, summary };
     this.o.scheduler.schedule(t + latency, deliver(clonedPayload), meta);
 
     // Random duplicate: an independent second delivery at a fresh latency.
-    if (this.o.rng.chance(this.o.config.dupProb)) {
-      const extra = sampleLatency(
-        this.o.rng,
-        this.o.config.minLatency,
-        this.o.config.maxLatency
-      );
+    if (rng.chance(config.dupProb)) {
+      const extra = sampleLatency(rng, config.minLatency, config.maxLatency);
       // Create a separate clone for the duplicate delivery, preventing reference sharing between deliveries.
       this.o.scheduler.schedule(t + extra, deliver(structuredClone(clonedPayload)), meta);
     }
