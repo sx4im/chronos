@@ -73,9 +73,11 @@ for (const [page, scenario, seed] of [
   const capsule = scenario + "-" + seed + ".json";
   assert.ok(html.includes('href="/inspector/?capsule=/' + capsule + '"'));
   assert.ok(html.includes('href="/' + capsule + '"'));
-  assert.ok(html.includes('href="/' + scenario + '.mjs"'));
+  // A bare download attribute lets WebKit rename a JavaScript module to .jsm.
+  const file = scenario + ".mjs";
+  assert.ok(html.includes(`href="/${file}" download="${file}"`), page + " scenario filename");
   assert.equal(JSON.parse(await read(capsule)).seed, seed);
-  assert.match(await read(scenario + ".mjs"), /export function body\(/);
+  assert.match(await read(file), /export function body\(/);
 }
 
 // The deprecation notices on all four legacy npm packages link here.

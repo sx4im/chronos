@@ -23,7 +23,7 @@ You can <a href="/inspector/" target="_self">try the hosted Inspector</a> with a
 
 ## Sweep
 
-A scenario is an executable ESM module. Save the [example module](/retry.mjs) as `retry.mjs` or write one that exports `nodes` and a function named `body`. It can also export `netFactory`, `network`, `chaos`, `maxSteps` and `chronosDir`. Use `.mjs` for portability across supported Node versions.
+A scenario is an executable ESM module. Save the <a href="/retry.mjs" download="retry.mjs">example module</a> as `retry.mjs` or write one that exports `nodes` and a function named `body`. It can also export `netFactory`, `network`, `chaos`, `maxSteps` and `chronosDir`. Use `.mjs` for portability across supported Node versions.
 
 ```sh
 npx chronos sweep retry.mjs --seeds 50

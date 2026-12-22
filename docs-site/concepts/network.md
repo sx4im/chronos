@@ -42,7 +42,7 @@ A drop decision happens first. A surviving message can get an independently sche
 
 <a href="/inspector/?capsule=/partition-19.json" target="_self">Open seed 19 in the Inspector</a>. At 3 ms a partition blocks one copy of a message. A burst drops the next send at 5 ms. After the link recovers, the first message’s duplicate reaches the receiver at 6 ms. The receiver accepts a malformed value and breaks its numbers-only rule.
 
-Save the <a href="/partition.mjs" download>scenario</a> and <a href="/partition-19.json" download>recording</a> in a directory with `@sx4im/chronos@0.5.0` installed. Review the scenario before running it.
+Save the <a href="/partition.mjs" download="partition.mjs">scenario</a> and <a href="/partition-19.json" download>recording</a> in a directory with `@sx4im/chronos@0.5.0` installed. Review the scenario before running it.
 
 ```sh
 npx chronos replay partition-19.json partition.mjs --json

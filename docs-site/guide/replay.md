@@ -9,7 +9,7 @@ Chronos records enough information to configure a run. You supply the program th
 
 ## Try a known failure
 
-Save the <a href="/retry-42.json" download>seed 42 capsule</a> and the <a href="/retry.mjs" download>retry scenario</a> in your project as `retry-42.json` and `retry.mjs`. Review the module before running it. These are the inputs to the [homepage example](/).
+Save the <a href="/retry-42.json" download>seed 42 capsule</a> and the <a href="/retry.mjs" download="retry.mjs">retry scenario</a> in your project as `retry-42.json` and `retry.mjs`. Review the module before running it. These are the inputs to the [homepage example](/).
 
 ```sh
 npx chronos replay retry-42.json
