@@ -104,6 +104,24 @@ describe("CI output", () => {
     expect(result.out).not.toContain("\x1b");
   });
 
+  it("keeps paths and module contents out of scenario import errors", async () => {
+    const outside = join(tmpdir(), "private-project", "outside.mjs");
+    const broken = join(dir, "broken.mjs");
+    writeFileSync(broken, 'throw new Error("private module details")');
+    for (const path of [outside, join(dir, "missing.mjs"), broken]) {
+      for (const cmd of ["sweep", "replay", "shrink"]) {
+        const result = await runCommand(cmd, cmd === "sweep" ? [path] : [capsule, path]);
+        expect(result.code).toBe(2);
+        const message = result.err ?? result.out;
+        expect(message).toContain("could not import scenario");
+        expect(message).not.toContain("private-project");
+        expect(message).not.toContain("private module details");
+        expect(message).not.toContain(dir);
+        if (path === outside) expect(message).toContain("CHRONOS_ALLOW_OUTSIDE_SCENARIOS");
+      }
+    }
+  });
+
   it("distinguishes inspection from reproduction and divergence", async () => {
     for (const [paths, code, attempted, reproduced] of [
       [[], 0, false, false],
@@ -145,7 +163,7 @@ describe("chronos diff", () => {
   it("matches identical trace events and detects early divergence or trailing events", async () => {
     const equal = await runCommand("diff", [capsule, capsule]);
     expect(equal.code).toBe(0);
-    expect(equal.out).toContain("identical");
+    expect(equal.out).toBe("✔ Traces are bit-for-bit identical (16 events compared)\n");
     const diff = compareEvents([send], [{ ...send, summary: "y", t: 2 }]);
     expect(diff.exitCode).toBe(1);
     expect(diff.message).toContain("Event #0: A = send at 1 ms, B = send at 2 ms");

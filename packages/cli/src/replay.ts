@@ -9,7 +9,7 @@
 
 import { replayCapsule, readCapsule, type SimTestBody, type FailureCapsule } from "@sx4im/chronos-vitest/engine";
 import type { NetworkFactory } from "@sx4im/chronos-core";
-import { toFileUrl, resolveCapsulePath, resolveScenarioPath, capsuleReadError } from "./util.js";
+import { toFileUrl, resolveCapsulePath, resolveScenarioPath, capsuleReadError, scenarioImportError, ScenarioExportError } from "./util.js";
 import { compareEvents } from "./diff.js";
 import { safeText } from "./sanitize.js";
 
@@ -33,7 +33,7 @@ export async function loadScenario(scenarioPath: string): Promise<ScenarioModule
   const mod = (await import(url)) as Partial<ScenarioModule> & { default?: ScenarioModule };
   const s = (mod.default ?? mod) as Partial<ScenarioModule>;
   if (typeof s.body !== "function") {
-    throw new Error(`scenario "${scenarioPath}" did not export a \`body\` function`);
+    throw new ScenarioExportError("module did not export a `body` function");
   }
   return {
     body: s.body,
@@ -96,9 +96,7 @@ export async function replayCommand(
   } catch (e) {
     return {
       exitCode: 2,
-      message:
-        `could not import scenario "${safeText(scenarioPath)}": ${e instanceof Error ? safeText(e.message) : safeText(String(e))}\n` +
-        `Tip: .ts scenarios need a TS-aware runner (vitest/tsx); build to .js or run under tsx.`,
+      message: scenarioImportError(scenarioPath, e),
       reproduced: false,
     };
   }

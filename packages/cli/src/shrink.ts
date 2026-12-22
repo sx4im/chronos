@@ -19,7 +19,7 @@
 
 import { dirname } from "node:path";
 import { InvalidCapsule, shrinkCapsule } from "@sx4im/chronos-vitest/engine";
-import { resolveCapsulePath, capsuleReadError } from "./util.js";
+import { resolveCapsulePath, capsuleReadError, scenarioImportError } from "./util.js";
 import { loadScenario, type ScenarioModule } from "./replay.js";
 import { safeText } from "./sanitize.js";
 
@@ -67,9 +67,7 @@ export async function shrinkCommand(
   } catch (e) {
     return {
       exitCode: 2,
-      message:
-        `could not import scenario "${safeText(scenarioPath)}": ${safeText(e instanceof Error ? e.message : e)}\n` +
-        `Tip: .ts scenarios need a TS-aware runner (vitest/tsx); build to .js or run under tsx.`,
+      message: scenarioImportError(scenarioPath, e),
     };
   }
 

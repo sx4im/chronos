@@ -13,7 +13,7 @@ import {
   type SimTestOptions,
 } from "@sx4im/chronos-vitest/engine";
 import type { ChaosConfig, NetworkConfig, NetworkFactory } from "@sx4im/chronos-core";
-import { toFileUrl, resolveScenarioPath } from "./util.js";
+import { toFileUrl, resolveScenarioPath, scenarioImportError, ScenarioExportError } from "./util.js";
 import { safeText } from "./sanitize.js";
 
 /** A scenario module for sweeps: the system-under-test plus its config. `seeds`
@@ -67,10 +67,10 @@ async function loadSweepScenario(scenarioPath: string): Promise<ScenarioSweepMod
   };
   const s = (mod.default ?? mod) as Partial<ScenarioSweepModule>;
   if (typeof s.body !== "function") {
-    throw new Error(`scenario "${scenarioPath}" did not export a \`body\` function`);
+    throw new ScenarioExportError("module did not export a `body` function");
   }
   if (s.nodes === undefined) {
-    throw new Error(`scenario "${scenarioPath}" did not export \`nodes\``);
+    throw new ScenarioExportError("module did not export `nodes`");
   }
   return {
     body: s.body,
@@ -169,7 +169,7 @@ export async function sweepCommand(scenarioPath: string, seedCount?: number): Pr
   } catch (e) {
     return {
       exitCode: 2,
-      message: `could not import scenario "${safeText(scenarioPath)}": ${safeText(e instanceof Error ? e.message : e)}`,
+      message: scenarioImportError(scenarioPath, e),
       violating: [],
       timedOut: [],
       livenessSkipped: [],

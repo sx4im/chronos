@@ -106,6 +106,22 @@ export function safeBasename(p: string): string {
   return safeText(base ?? "") || "<capsule>";
 }
 
+export class ScenarioExportError extends Error {}
+
+/** A dynamic import can include absolute paths, source lines or module-defined
+ * errors. Only repeat messages created by the CLI. */
+export function scenarioImportError(path: string, error: unknown): string {
+  const prefix = `could not import scenario "${safeBasename(path)}": `;
+  if (error instanceof CapsulePathRefused || error instanceof ScenarioExportError)
+    return prefix + error.message;
+  const code = (error as { code?: string } | null)?.code;
+  if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND" || code === "ENOENT")
+    return prefix + "file or imported dependency not found";
+  if (code === "ERR_UNKNOWN_FILE_EXTENSION" || /\.[cm]?ts$/i.test(path))
+    return prefix + "check the module or compile the TypeScript scenario to JavaScript";
+  return prefix + "check the module syntax, imports and initialization";
+}
+
 export function capsuleReadError(p: string, e: unknown): string {
   const base = safeBasename(p);
   if (e instanceof CapsulePathRefused) return `could not read capsule "${base}": ${e.message}`;

@@ -35,7 +35,7 @@ export function compareEvents(a: TraceEvent[], b: TraceEvent[]): DiffResult {
     }
     return { exitCode: 1, firstDifference: i, message: lines.join("\n") };
   }
-  return { exitCode: 0, message: `✔ Trace events are identical (${a.length} events compared)` };
+  return { exitCode: 0, message: `✔ Traces are bit-for-bit identical (${a.length} events compared)` };
 }
 
 export async function diffCommand(pathA: string, pathB: string): Promise<DiffResult> {
