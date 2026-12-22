@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { DEMO_CAPSULE } from "./demoCapsule.js";
 import { loadCapsule, type CapsuleSource } from "./loadCapsule.js";
 import { LandingPage } from "./LandingPage.js";
@@ -6,7 +6,7 @@ import { InspectorWorkspace } from "./InspectorWorkspace.js";
 
 const demo = { kind: "demo", capsule: DEMO_CAPSULE, filename: "counter-0.json" } as const;
 
-export function App(): JSX.Element {
+export function App({ header }: { header?: ReactNode }): JSX.Element {
   const [preload] = useState(() => new URLSearchParams(window.location.search).get("capsule"));
   const [source, setSource] = useState<CapsuleSource>(
     preload ? { kind: "loading", filename: preload } : demo,
@@ -39,7 +39,7 @@ export function App(): JSX.Element {
   }
 
   return (
-    <LandingPage demo={source.kind === "demo"} onOpen={open} onDemo={showDemo}>
+    <LandingPage header={header} demo={source.kind === "demo"} onOpen={open} onDemo={showDemo}>
       {source.kind === "loading" ? (
         <p className="load-message" role="status">
           Opening {source.filename}…

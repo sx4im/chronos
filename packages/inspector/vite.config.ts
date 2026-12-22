@@ -27,8 +27,7 @@ const corePkg = JSON.parse(
 ) as { version: string };
 
 export default defineConfig({
-  // The same build is served by `chronos open` at / and under /inspector/
-  // on the documentation site.
+  // The standalone CLI build uses relative assets. VitePress mounts the viewer directly.
   base: "./",
   plugins: [react()],
   define: {
@@ -42,10 +41,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     license: { fileName: "THIRD-PARTY-LICENSES.txt" },
-    // Source maps are published alongside the bundle on the hosted Inspector,
-    // which hands anyone the full unminified source tree and any comment or
-    // path in it. Keep them for local debugging (`vite build` during dev, or an
-    // explicit CHRONOS_SOURCEMAP=1) and off for the deployed build.
+    // Keep source maps out of the CLI package unless requested for debugging.
     sourcemap: process.env.CHRONOS_SOURCEMAP === "1" || process.env.NODE_ENV === "development",
   },
 });

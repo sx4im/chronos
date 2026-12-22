@@ -1,17 +1,15 @@
 import { useRef, useState, type JSX, type ReactNode } from "react";
-import { CHRONOS_VERSION } from "./version.js";
-import { ThemeSelect } from "./ThemeSelect.js";
-import { ChronosLogo } from "./ChronosLogo.js";
-import { GithubIcon, ChevronDownIcon } from "./Icons.js";
+import { ChevronDownIcon } from "./Icons.js";
 
 interface LandingProps {
+  header?: ReactNode;
   demo: boolean;
   onOpen: (file: File) => void;
   onDemo: () => void;
   children: ReactNode;
 }
 
-export function LandingPage({ demo, onOpen, onDemo, children }: LandingProps): JSX.Element {
+export function LandingPage({ header, demo, onOpen, onDemo, children }: LandingProps): JSX.Element {
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const workspace = useRef<HTMLElement>(null);
@@ -58,25 +56,7 @@ export function LandingPage({ demo, onOpen, onDemo, children }: LandingProps): J
         }}
       />
 
-      <a className="skip-link" href="#workspace">
-        Skip to the trace
-      </a>
-      <nav className="top-nav" aria-label="Main">
-        <div className="nav-brand">
-          <ChronosLogo size={27} />
-          Chronos <span className="nav-version">v{CHRONOS_VERSION}</span>
-        </div>
-        <div className="nav-links">
-          <a href="https://docs-site-chronos.vercel.app/guide/quickstart" target="_blank" rel="noreferrer">
-            Quickstart
-          </a>
-          <a href="https://github.com/sx4im/chronos" target="_blank" rel="noreferrer" aria-label="GitHub">
-            <GithubIcon aria-hidden="true" />
-            <span>GitHub</span>
-          </a>
-          <ThemeSelect />
-        </div>
-      </nav>
+      {header}
 
       <main>
         <div className={demo ? "intro" : "intro compact"}>

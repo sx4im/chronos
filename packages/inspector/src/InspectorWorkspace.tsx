@@ -6,6 +6,7 @@ import { Timeline } from "./Timeline.js";
 import { SequenceDiagram } from "./SequenceDiagram.js";
 import { MetricsDashboard } from "./MetricsDashboard.js";
 import { EventControls } from "./EventControls.js";
+import { SearchIcon } from "./Icons.js";
 import {
   PAGE_SIZE,
   filterEvents,
@@ -75,14 +76,16 @@ export function InspectorWorkspace({
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent): void {
+      // The docs mount the viewer in a shadow root. The window sees the host as e.target.
+      const target = e.composedPath()[0];
       // When the link matrix has focus, leave native keyboard scrolling intact.
       if (
-        e.target instanceof HTMLElement &&
-        e.target.matches(".matrix-scroll") &&
+        target instanceof HTMLElement &&
+        target.matches(".matrix-scroll") &&
         ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)
       )
         return;
-      const command = shortcutFor(e, e.target instanceof HTMLElement ? e.target : null);
+      const command = shortcutFor(e, target instanceof HTMLElement ? target : null);
       if (!command || (help.current?.open && command !== "help")) return;
       e.preventDefault();
       if (command === "help") {
@@ -170,15 +173,18 @@ export function InspectorWorkspace({
           ))}
         </div>
         {view !== "metrics" && (
-          <input
-            type="search"
-            className="search-box"
-            aria-label="Search events"
-            placeholder="Search events"
-            title="Search by node, payload, time, event kind or sequence number"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+          <div className="event-search">
+            <SearchIcon aria-hidden="true" />
+            <input
+              type="search"
+              className="search-box"
+              aria-label="Search events"
+              placeholder="Search events"
+              title="Search by node, payload, time, event kind or sequence number"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
         )}
       </div>
 

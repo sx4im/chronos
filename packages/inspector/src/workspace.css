@@ -44,14 +44,30 @@
   height: 2px;
   background: var(--blue);
 }
-.search-box {
+.event-search {
+  position: relative;
+  display: flex;
+  align-items: center;
   width: min(260px, 100%);
+}
+.event-search svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.event-search:focus-within svg { color: var(--blue); }
+.search-box {
+  width: 100%;
+  min-width: 0;
   background: var(--surface);
   border-radius: 6px;
   border: 1px solid var(--outline);
   font-size: 0.875rem;
   padding: 7px 12px;
+  padding-inline-start: 36px;
 }
+.search-box::-webkit-search-decoration { -webkit-appearance: none; }
 .search-box::placeholder { color: var(--muted); opacity: 1; }
 .filters { gap: 4px; padding: 12px 20px; }
 .filters button {
@@ -120,7 +136,7 @@ dialog dd { display: flex; flex-wrap: wrap; gap: 6px; }
   .trace-header .help { order: -1; margin-left: auto; padding-inline: 3px; }
   .trace-header h2 { order: -2; }
   .outcome.violation button { padding-inline: 0; }
-  .views, .search-box { width: 100%; }
+  .views, .event-search { width: 100%; }
   .views button { flex: 1; padding-inline: 5px; }
   .search-box { font-size: 1rem; }
   .event-detail { gap: 6px 12px; }

@@ -4,14 +4,43 @@ import { describe, expect, it } from "vitest";
 import { parseCapsule } from "../src/capsule.js";
 import { DEMO_CAPSULE } from "../src/demoCapsule.js";
 import { InspectorWorkspace } from "../src/InspectorWorkspace.js";
+import { LandingPage } from "../src/LandingPage.js";
 import { MetricsDashboard } from "../src/MetricsDashboard.js";
 import { SequenceDiagram } from "../src/SequenceDiagram.js";
+import { StandaloneNav } from "../src/StandaloneNav.js";
 import { pairMessages } from "../src/messages.js";
 import { PAGE_SIZE } from "../src/navigation.js";
 import recorded from "./fixtures/large-time-77.json";
 import partitionCopy from "../../../docs-site/public/partition-19.json";
 
 const capsule = parseCapsule(JSON.stringify(recorded));
+
+describe("Inspector page navigation", () => {
+  const props = {
+    demo: true,
+    onOpen: () => {},
+    onDemo: () => {},
+    children: "Demo trace",
+  };
+
+  it("provides one accessible theme switch in the standalone header", () => {
+    const html = renderToStaticMarkup(
+      createElement(LandingPage, { ...props, header: createElement(StandaloneNav) }),
+    );
+    const switches = html.match(/<button [^>]*role="switch"[^>]*>/g) ?? [];
+    expect(switches).toHaveLength(1);
+    expect(switches[0]).toContain('aria-label="Dark mode"');
+    expect(switches[0]).toMatch(/aria-checked="(true|false)"/);
+  });
+
+  it("leaves navigation and theme controls to VitePress when embedded", () => {
+    const html = renderToStaticMarkup(createElement(LandingPage, props));
+    expect(html).not.toMatch(/<(nav|header)\b/);
+    expect(html).not.toContain('role="switch"');
+    expect(html).toContain("Open capsule");
+    expect(html).toContain("Demo trace");
+  });
+});
 
 describe("Inspector view rendering", () => {
   it("labels delivery attempts separately from successful deliveries", () => {
@@ -28,6 +57,8 @@ describe("Inspector view rendering", () => {
     );
     expect(html).toContain("Jump to violation");
     expect(html).toContain("Keyboard shortcuts");
+    expect(html).toMatch(/class="event-search"><svg [^>]*aria-hidden="true"/);
+    expect(html).toMatch(/<input [^>]*type="search"[^>]*aria-label="Search events"/);
     expect(html).toContain('aria-label="Selected event"');
     expect(html).not.toMatch(/NaN|Infinity/);
     expect(html).toContain("at most one receipt");
