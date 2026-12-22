@@ -4,6 +4,7 @@ import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { InvalidCapsule } from "@sx4im/chronos-vitest/engine";
+import { safeText } from "./sanitize.js";
 
 /** Resolve a filesystem path to a `file://` URL for dynamic import; reject non-file schemes. */
 export function toFileUrl(p: string): string {
@@ -56,8 +57,7 @@ export function escapesBase(rel: string): boolean {
   return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 }
 
-function isWithinRoots(abs: string, roots: string[]): boolean {
-  const realTarget = canonicalPath(abs);
+function isWithinRoots(abs: string, roots: string[], realTarget = canonicalPath(abs)): boolean {
   return roots.some((r) => {
     const lexOk = !escapesBase(relative(r, abs));
     const realOk = !escapesBase(relative(canonicalPath(r), realTarget));
@@ -65,19 +65,23 @@ function isWithinRoots(abs: string, roots: string[]): boolean {
   });
 }
 
-export function resolveCapsulePath(p: string): string {
+export function resolveCapsulePath(p: string, mode: "read" | "write" = "read"): string {
   const abs = isAbsolute(p) ? p : resolve(process.cwd(), p);
-  if (process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES === "1") return abs;
+  // Pass the verified target to the no-follow reader. Keep the original
+  // output path so export can explicitly refuse writes through a link.
+  const realTarget = canonicalPath(abs);
+  const target = mode === "read" ? realTarget : abs;
+  if (process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES === "1") return target;
   const roots: string[] = [process.cwd()];
   if (process.env.CHRONOS_DIR) roots.push(resolve(process.env.CHRONOS_DIR));
   if (process.env.CHRONOS_CAPSULE_DIR) roots.push(resolve(process.env.CHRONOS_CAPSULE_DIR));
-  if (!isWithinRoots(abs, roots)) {
+  if (!isWithinRoots(abs, roots, realTarget)) {
     throw new CapsulePathRefused(
       `capsule path is outside the allowed directories (cwd, CHRONOS_DIR, CHRONOS_CAPSULE_DIR). ` +
         `Set CHRONOS_ALLOW_OUTSIDE_CAPSULES=1 to allow it. Refused: ${safeBasename(abs)}`,
     );
   }
-  return abs;
+  return target;
 }
 
 export function resolveScenarioPath(p: string): string {
@@ -101,7 +105,7 @@ export function resolveScenarioPath(p: string): string {
 
 export function safeBasename(p: string): string {
   const base = p.split(/[/\\]/).pop()?.trim();
-  return base && base.length > 0 ? base : "<capsule>";
+  return safeText(base ?? "") || "<capsule>";
 }
 
 export function capsuleReadError(p: string, e: unknown): string {

@@ -10,6 +10,7 @@
 import { replayCapsule, readCapsule, type SimTestBody, type FailureCapsule } from "@sx4im/chronos-vitest/engine";
 import type { NetworkFactory } from "@sx4im/chronos-core";
 import { toFileUrl, resolveCapsulePath, resolveScenarioPath, capsuleReadError } from "./util.js";
+import { compareEvents } from "./diff.js";
 import { safeText } from "./sanitize.js";
 
 export interface ScenarioModule {
@@ -46,6 +47,7 @@ export async function loadScenario(scenarioPath: string): Promise<ScenarioModule
 export async function replayCommand(
   capsulePath: string,
   scenarioPath?: string,
+  json = false,
 ): Promise<ReplayResult> {
   let capsule: FailureCapsule;
   try {
@@ -58,7 +60,20 @@ export async function replayCommand(
     };
   }
 
+  const recorded = {
+    seed: capsule.seed,
+    nodes: capsule.nodes,
+    invariant: capsule.invariant,
+    result: capsule.trace.result,
+    events: capsule.trace.events.length,
+  };
   if (scenarioPath === undefined) {
+    if (json) {
+      return {
+        exitCode: 0, reproduced: false,
+        message: JSON.stringify({ ...recorded, attempted: false, reproduced: false }, null, 2),
+      };
+    }
     const status = safeText(capsule.trace.result);
     const invName = safeText(capsule.invariant.name);
     const invDetail = safeText(capsule.invariant.detail);
@@ -88,11 +103,25 @@ export async function replayCommand(
     };
   }
 
-  const { reproduced, violation, trace } = await replayCapsule(
-    capsulePath,
-    scenario.body,
-    scenario.netFactory,
-  );
+  let run: Awaited<ReturnType<typeof replayCapsule>>;
+  try {
+    run = await replayCapsule(capsule, scenario.body, scenario.netFactory);
+  } catch (error) {
+    return {
+      exitCode: 2, reproduced: false,
+      message: `Scenario execution failed: ${safeText(error instanceof Error ? error.message : error)}`,
+    };
+  }
+  const { reproduced, violation, trace } = run;
+  if (json) {
+    return {
+      exitCode: reproduced ? 0 : 1, reproduced,
+      message: JSON.stringify({
+        ...recorded, attempted: true, reproduced,
+        replay: { result: trace.result, events: trace.events.length, invariant: violation ?? null },
+      }, null, 2),
+    };
+  }
   if (reproduced) {
     return {
       exitCode: 0,
@@ -102,13 +131,14 @@ export async function replayCommand(
       reproduced: true,
     };
   }
+  const diff = compareEvents(capsule.trace.events, trace.events);
   return {
     exitCode: 1,
     message:
       `✗ could NOT reproduce the violation from seed ${safeText(capsule.seed)}\n` +
       `  re-run violation: ${safeText(violation?.name ?? "<none>")}\n` +
       `  re-run events: ${trace.events.length} (capsule recorded ${capsule.trace.events.length})\n` +
-      `  Most likely the scenario's netFactory/network doesn't match the one that produced the capsule.`,
+      (diff.exitCode === 1 ? diff.message : "  Events match. Check the invariant, seed, nodes and network configuration."),
     reproduced: false,
   };
 }

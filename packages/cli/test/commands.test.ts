@@ -1,0 +1,165 @@
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Trace, TraceEvent } from "@sx4im/chronos-core";
+import { runCommand } from "../src/index.js";
+import { compareEvents, diffCommand } from "../src/diff.js";
+import { traceMetrics } from "../src/metrics.js";
+
+const dir = mkdtempSync(join(tmpdir(), "chronos-commands-"));
+const scenario = join(__dirname, "fixtures", "counterScenario.ts");
+const other = join(__dirname, "fixtures", "reliableScenario.ts");
+const capsule = join(dir, "failures", "0.json");
+const send = { t: 1, seq: 0, kind: "send", from: "a", to: "b", summary: "x" } as const;
+
+beforeAll(async () => {
+  vi.stubEnv("CHRONOS_DIR", dir);
+  vi.stubEnv("CHRONOS_SEED", "");
+  vi.stubEnv("CHRONOS_MAX_SEEDS", "");
+  const result = await runCommand("sweep", [scenario, "--seeds", "2", "--json"]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.out!)).toMatchObject({ runs: 2, firstCapsulePath: capsule });
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("demo", () => {
+  it("shows a failing retry and a matching replay without a project", async () => {
+    const first = await runCommand("demo", []);
+    expect(first.code).toBe(0);
+    expect(first.out).toContain("retry order-7");
+    expect(first.out).toContain("Violation: one order per request");
+    expect(first.out).toMatch(/Replay matched all \d+ events/);
+    expect(await runCommand("demo", [])).toEqual(first);
+    expect((await runCommand("demo", ["--bogus"])).code).toBe(2);
+  });
+
+  it("fails visibly if the requested UI is not installed", async () => {
+    const previous = process.env.CHRONOS_INSPECTOR_DIST;
+    process.env.CHRONOS_INSPECTOR_DIST = dir;
+    try {
+      const result = await runCommand("demo", ["--open"]);
+      expect(result.code).toBe(2);
+      expect(result.out).toContain("Inspector assets are missing");
+    } finally {
+      if (previous === undefined) delete process.env.CHRONOS_INSPECTOR_DIST;
+      else process.env.CHRONOS_INSPECTOR_DIST = previous;
+    }
+  });
+});
+
+describe("CI output", () => {
+  it("outputs stats without the banner, including when colors are forced", async () => {
+    vi.stubEnv("FORCE_COLOR", "1");
+    const result = await runCommand("stats", [capsule, "--json"]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.out!)).toMatchObject({
+      seed: "0", result: "violation", network: { sent: 9 }, counts: { send: 9 },
+    });
+    expect(result.out).not.toContain("\x1b");
+  });
+
+  it("distinguishes inspection from reproduction and divergence", async () => {
+    for (const [paths, code, attempted, reproduced] of [
+      [[], 0, false, false],
+      [[scenario], 0, true, true],
+      [[other], 1, true, false],
+    ] as const) {
+      const result = await runCommand("replay", ["--json", capsule, ...paths]);
+      expect(result.code).toBe(code);
+      expect(JSON.parse(result.out!)).toMatchObject({ seed: "0", attempted, reproduced });
+    }
+  });
+
+  it("signals bad paths and invalid options", async () => {
+    for (const cmd of ["stats", "replay", "sweep"]) {
+      const r = await runCommand(cmd, ["does-not-exist.json", "--json"]);
+      expect(r.code).toBe(2);
+      expect(JSON.parse(r.out!).error).toBeTruthy();
+    }
+    expect((await runCommand("demo", ["--json"])).code).toBe(2);
+    for (const args of [["--seeds"], ["--seeds=8=3"], ["2", "3"], ["1e3"]]) {
+      expect((await runCommand("sweep", [scenario, ...args])).code).toBe(2);
+    }
+  });
+});
+
+describe("chronos diff", () => {
+  it("matches identical trace events and detects early divergence or trailing events", async () => {
+    const equal = await runCommand("diff", [capsule, capsule]);
+    expect(equal.code).toBe(0);
+    expect(equal.out).toContain("identical");
+    const diff = compareEvents([send], [{ ...send, summary: "y", t: 2 }]);
+    expect(diff.exitCode).toBe(1);
+    expect(diff.message).toContain("Event #0: A = send at 1 ms, B = send at 2 ms");
+    expect(diff.message).toContain('summary: "x" → "y"');
+    expect(compareEvents([send], []).message).toContain("end of trace");
+    expect(compareEvents([], [send]).exitCode).toBe(1);
+  });
+
+  it("rejects invalid, missing and outside paths", async () => {
+    const invalid = join(dir, "invalid.json");
+    writeFileSync(invalid, "{}");
+    expect((await diffCommand(capsule, invalid)).exitCode).toBe(2);
+    expect((await diffCommand(join(dir, "missing"), capsule)).exitCode).toBe(2);
+    expect((await diffCommand(join(tmpdir(), "out-of-root.json"), capsule)).message).toContain("outside");
+    expect((await runCommand("diff", [capsule])).code).toBe(2);
+  });
+});
+
+describe("message metrics", () => {
+  function trace(events: TraceEvent[], result: Trace["result"] = "violation"): Trace {
+    return { result, events, seed: "42", config: {}, nodes: ["a", "b"] };
+  }
+
+  it("pairs identical summaries in FIFO order without conflating routes", () => {
+    const delivery = { ...send, kind: "deliver", t: 5 } as const;
+    const { network } = traceMetrics(trace([
+      send, { ...send, t: 3 }, delivery, { ...delivery, t: 6 }, { ...delivery, t: 7 },
+      { ...send, from: "a->b", to: "c" }, { ...delivery, from: "a", to: "b->c" },
+    ]));
+    expect(network).toMatchObject({
+      sent: 3, delivered: 2, duplicates: 2, dropped: 0, pending: 1,
+      latencyMs: { min: 3, max: 4, average: 3.5 },
+    });
+  });
+
+  it("keeps in-flight messages separate from confirmed losses", () => {
+    const sends = [send, { ...send, summary: "dropped x" }];
+    expect(traceMetrics(trace(sends, "timeout")).network).toMatchObject({ dropped: 1, pending: 1 });
+    expect(traceMetrics(trace(sends, "ok")).network).toMatchObject({ dropped: 2, pending: 0 });
+  });
+});
+
+describe("static check", () => {
+  it("flags Node and Web Crypto entropy sources, including .cts and .mts files", async () => {
+    for (const ext of ["cts", "mts", "cjs"]) {
+      const folder = mkdtempSync(join(dir, "source-"));
+      writeFileSync(join(folder, "worker." + ext), [
+        'import { randomUUID, randomBytes } from "node:crypto";',
+        'const id = randomUUID();',
+        'const rand = randomBytes(8);',
+        'crypto.getRandomValues(bytes);',
+        'globalThis.crypto.randomUUID();',
+        'env.uuid();',
+        'env.random();',
+      ].join("\n"));
+      const result = await runCommand("check", [folder]);
+      expect(result.code).toBe(1);
+      expect(result.out).toContain("4 potential DST");
+      expect(result.out).toContain("env.uuid()");
+    }
+  });
+
+  it("reports missing paths and refuses symlinks passed as direct input", async () => {
+    const missing = join(dir, "missing.ts");
+    expect((await runCommand("check", [missing])).code).toBe(2);
+    const link = join(dir, "link-source.ts");
+    symlinkSync(scenario, link);
+    expect((await runCommand("check", [link])).code).toBe(2);
+  });
+});

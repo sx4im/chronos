@@ -3,7 +3,7 @@
 // The inspector is a Vite + React app built in @sx4im/chronos-inspector (Phase 4) to a
 // static `dist/`. This command:
 //   1. validates the capsule loads (same `readCapsule` the replay path uses),
-//   2. locates the built inspector `dist/` (next to this package in the monorepo),
+//   2. locates the Inspector bundled with the CLI,
 //   3. with `serve: true`, serves it over a tiny zero-dependency HTTP server
 //      (node:http + node:fs) on a free port, exposing the capsule at `/capsule`
 //      so the app's `?capsule=/capsule` bootstrap fetches it. The bin keeps the
@@ -14,12 +14,11 @@
 // are fine (the prime directive only bans them in simulated paths).
 
 import type { Server } from "node:http";
-import { stat } from "node:fs/promises";
-import { dirname, resolve as resolvePath } from "node:path";
-import { fileURLToPath } from "node:url";
-import { readCapsule } from "@sx4im/chronos-vitest/engine";
+import { inspectorDist, missingInspector } from "./inspectorDist.js";
+import { readCapsule, type FailureCapsule } from "@sx4im/chronos-vitest/engine";
 import { resolveCapsulePath, capsuleReadError } from "./util.js";
 import { serveInspector } from "./server.js";
+import { safeText } from "./sanitize.js";
 
 export interface OpenResult {
   exitCode: number;
@@ -36,39 +35,14 @@ export interface OpenOptions {
   serve?: boolean;
 }
 
-/** Resolve the inspector's built `dist/` directory. Looks next to this package
- * in the monorepo (`../inspector/dist`) and honors `CHRONOS_INSPECTOR_DIST`. */
-function resolveInspectorDist(): string | null {
-  const override = process.env.CHRONOS_INSPECTOR_DIST;
-  if (override) return override;
-  const here = dirname(fileURLToPath(import.meta.url));
-  // `here` is packages/cli/src (src) or packages/cli/dist (bundled bin). The
-  // inspector dist is a sibling: <repo>/packages/inspector/dist from either.
-  const candidate = resolvePath(here, "..", "..", "inspector", "dist");
-  return candidate;
-}
-
-async function dirExists(p: string): Promise<boolean> {
-  try {
-    return (await stat(p)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 export async function openCommand(
   capsulePath: string,
   opts: OpenOptions = {},
 ): Promise<OpenResult> {
-  // Confine the capsule path before reading: a misdirected `chronos open
-  // /etc/passwd` is refused here (CapsulePathRefused) rather than opened. The
-  // confined absolute path is what the server later streams at `/capsule`.
-  let capsuleAbs: string;
-  let seed: string;
+  // Serve the validated snapshot, even if the source file changes later.
+  let capsule: FailureCapsule;
   try {
-    capsuleAbs = resolveCapsulePath(capsulePath);
-    const capsule = await readCapsule(capsuleAbs);
-    seed = capsule.trace.seed;
+    capsule = await readCapsule(resolveCapsulePath(capsulePath));
   } catch (e) {
     return {
       exitCode: 2,
@@ -76,14 +50,21 @@ export async function openCommand(
     };
   }
 
-  const distDir = resolveInspectorDist();
-  if (!distDir || !(await dirExists(distDir))) {
+  return openSnapshot(capsule, capsulePath, opts);
+}
+
+export async function openSnapshot(
+  capsule: FailureCapsule,
+  label: string,
+  opts: OpenOptions,
+): Promise<OpenResult> {
+  const seed = capsule.trace.seed;
+  const displayPath = safeText(label);
+  const distDir = await inspectorDist();
+  if (!distDir) {
     return {
-      exitCode: 0,
-      message:
-        `chronos open: the @sx4im/chronos-inspector UI is not built at "${distDir ?? "(unresolved)"}".\n` +
-        `  Build it with \`pnpm --filter @sx4im/chronos-inspector build\`, then \`chronos open ${capsulePath}\`.\n` +
-        `  capsule ready (seed ${seed}): ${capsulePath}`,
+      exitCode: opts.serve ? 2 : 0,
+      message: `chronos open: ${missingInspector}\n  capsule ready (seed ${seed}): ${displayPath}`,
     };
   }
 
@@ -91,12 +72,12 @@ export async function openCommand(
     return {
       exitCode: 0,
       message:
-        `chronos open: capsule ready (seed ${seed}) → ${capsulePath}\n` +
-        `  inspector found at ${distDir}. Run \`chronos open ${capsulePath}\` from the bin to serve it.`,
+        `chronos open: capsule ready (seed ${seed}) → ${displayPath}\n` +
+        `  inspector found at ${safeText(distDir)}. Run \`chronos open ${displayPath}\` from the bin to serve it.`,
     };
   }
 
-  const { server, port } = await serveInspector(distDir, capsuleAbs);
+  const { server, port } = await serveInspector(distDir, capsule);
   const url = `http://localhost:${port}/?capsule=%2Fcapsule`;
   return {
     exitCode: 0,
@@ -104,6 +85,6 @@ export async function openCommand(
     server,
     message:
       `Chronos inspector → ${url}\n` +
-      `  serving capsule ${capsulePath} (seed ${seed}). Ctrl-C to stop.`,
+      `  serving capsule ${displayPath} (seed ${seed}). Ctrl-C to stop.`,
   };
 }

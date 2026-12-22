@@ -1,6 +1,8 @@
 // chronos check — static analysis tool for DST (determinism) compliance.
 
-import { readdir, readFile, lstat, stat } from "node:fs/promises";
+import { RULES } from "./checkRules.js";
+import { safeText } from "./sanitize.js";
+import { readdir, readFile, lstat } from "node:fs/promises";
 import { dirname, join, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHRONOS_VERSION } from "@sx4im/chronos-core";
@@ -37,82 +39,11 @@ const IGNORE_FILES = new Set(
     "core/src/scheduler.ts", // owns the blessed setImmediate barrier
     "core/src/real.ts",      // owns real-time bindings
     "core/src/strict.ts",    // installs the guards themselves
-    "cli/src/check.ts",      // owns the rules themselves
+    "cli/src/checkRules.ts", // owns the rules themselves
     "cli/src/explain.ts",    // CLI harness: real HTTP + abort timeout (not simulated)
     "cli/src/open.ts",       // CLI harness: real HTTP server (not simulated)
   ].map((p) => resolve(PACKAGES_DIR, p)),
 );
-
-/** A bare or global-object call to a timer function — but not a method call
- *  such as `env.setTimeout(`, which is the DI-compliant fix being suggested. */
-function timerCall(name: string): RegExp {
-  return new RegExp(String.raw`(?:\b(?:globalThis|window|self|global)\.|(?<![\w$.]))${name}\s*\(`, "g");
-}
-
-// Rule definition
-interface Rule {
-  name: string;
-  regex: RegExp;
-  suggestion: string;
-}
-
-const RULES: Rule[] = [
-  {
-    name: "Math.random()",
-    regex: /\bMath\.random\s*\(/g,
-    suggestion: "Use simulator's RNG: rng.nextFloat() or env.random()",
-  },
-  {
-    name: "Date.now()",
-    regex: /\bDate\.now\s*\(/g,
-    suggestion: "Use virtual clock: env.now()",
-  },
-  {
-    name: "new Date() (wall-clock)",
-    regex: /\bnew\s+Date\s*\(\s*\)/g,
-    suggestion: "Use virtual clock: new Date(env.now())",
-  },
-  {
-    name: "performance.now()",
-    regex: /\bperformance\.now\s*\(/g,
-    suggestion: "Use virtual clock: env.now()",
-  },
-  {
-    name: "process.hrtime()",
-    regex: /\bprocess\.hrtime(\.bigint)?\s*\(/g,
-    suggestion: "Use virtual clock: env.now()",
-  },
-  {
-    name: "setInterval()",
-    regex: timerCall("setInterval"),
-    suggestion: "Use recursive env.setTimeout() or scheduled events",
-  },
-  {
-    name: "setTimeout()",
-    regex: timerCall("setTimeout"),
-    suggestion: "Use simulator's clock: env.setTimeout()",
-  },
-  {
-    name: "setImmediate()",
-    regex: timerCall("setImmediate"),
-    suggestion: "Use simulator's clock: env.sleep(0) or env.setTimeout(cb, 0)",
-  },
-  {
-    name: "clearTimeout()",
-    regex: timerCall("clearTimeout"),
-    suggestion: "Use simulator's timer handle: handle.cancel()",
-  },
-  {
-    name: "clearInterval()",
-    regex: timerCall("clearInterval"),
-    suggestion: "Use simulator's timer handle: handle.cancel()",
-  },
-  {
-    name: "clearImmediate()",
-    regex: timerCall("clearImmediate"),
-    suggestion: "Use simulator's timer handle: handle.cancel()",
-  },
-];
 
 /** Recursion depth cap. A source tree is never this deep; a pathological one is
  *  either a mistake or an attempt to blow the stack. */
@@ -129,7 +60,7 @@ const MAX_DEPTH = 32;
 async function getFiles(dir: string, depth = 0): Promise<string[]> {
   if (depth > MAX_DEPTH) return [];
   const results: string[] = [];
-  const list = await readdir(dir).catch(() => [] as string[]);
+  const list = await readdir(dir);
   for (const file of list) {
     if (IGNORE_DIRS.has(file)) continue;
     const path = join(dir, file);
@@ -139,7 +70,7 @@ async function getFiles(dir: string, depth = 0): Promise<string[]> {
       results.push(...(await getFiles(path, depth + 1)));
     } else if (s.isFile()) {
       if (
-        /\.(ts|tsx|js|jsx|mjs)$/.test(file) &&
+        /\.([cm]?[tj]s|[tj]sx)$/.test(file) &&
         !/\.test\./.test(file) &&
         !/\.spec\./.test(file) &&
         !IGNORE_FILES.has(path)
@@ -151,17 +82,19 @@ async function getFiles(dir: string, depth = 0): Promise<string[]> {
   return results;
 }
 
-export async function checkCommand(paths: string[] = []): Promise<CheckResult> {
-  let filesToScan: string[] = [];
+async function collectFiles(paths: string[]): Promise<string[]> {
+  const filesToScan: string[] = [];
 
   if (paths.length > 0) {
     for (const p of paths) {
       const resolved = resolve(p);
-      const s = await stat(resolved).catch(() => null);
-      if (!s) continue;
+      const s = await lstat(resolved).catch(() => null);
+      if (!s || !(s.isDirectory() || s.isFile())) {
+        throw new Error(`Cannot scan "${safeText(p)}". Supply a readable regular file or directory.`);
+      }
       if (s.isDirectory()) {
         filesToScan.push(...(await getFiles(resolved)));
-      } else if (s.isFile()) {
+      } else if (s.isFile() && !IGNORE_FILES.has(resolved)) {
         filesToScan.push(resolved);
       }
     }
@@ -172,7 +105,7 @@ export async function checkCommand(paths: string[] = []): Promise<CheckResult> {
     let foundDir = false;
     for (const d of candidateDirs) {
       const p = join(cwd, d);
-      const s = await stat(p).catch(() => null);
+      const s = await lstat(p).catch(() => null);
       if (s && s.isDirectory()) {
         filesToScan.push(...(await getFiles(p)));
         foundDir = true;
@@ -183,8 +116,16 @@ export async function checkCommand(paths: string[] = []): Promise<CheckResult> {
     }
   }
 
-  // Filter out duplicate paths
-  filesToScan = Array.from(new Set(filesToScan));
+  return [...new Set(filesToScan)];
+}
+
+export async function checkCommand(paths: string[] = []): Promise<CheckResult> {
+  let filesToScan: string[];
+  try {
+    filesToScan = await collectFiles(paths);
+  } catch (error) {
+    return { exitCode: 2, message: safeText(error instanceof Error ? error.message : error) };
+  }
 
   interface Finding {
     file: string;
@@ -198,7 +139,8 @@ export async function checkCommand(paths: string[] = []): Promise<CheckResult> {
   const findings: Finding[] = [];
 
   for (const file of filesToScan) {
-    const code = await readFile(file, "utf8").catch(() => "");
+    const code = await readFile(file, "utf8").catch(() => null);
+    if (code === null) return { exitCode: 2, message: `Cannot read "${safeText(file)}".` };
     const lines = code.split("\n");
 
     for (let i = 0; i < lines.length; i++) {
@@ -245,7 +187,7 @@ export async function checkCommand(paths: string[] = []): Promise<CheckResult> {
     lines.push(
       `${C.emerald("✔")} No non-deterministic globals detected!`,
       `  Scanned ${filesToScan.length} source files recursively.`,
-      `  All code adheres to the Chronos Dependency Injection contract.`,
+      `  This scan checks common API calls. Review aliases and I/O separately.`,
     );
   } else {
     lines.push(
@@ -257,11 +199,11 @@ export async function checkCommand(paths: string[] = []): Promise<CheckResult> {
 
     for (const [file, fileFindings] of Object.entries(byFile)) {
       const relPath = relative(process.cwd(), file);
-      lines.push(`${C.bold(relPath)}:`);
+      lines.push(`${C.bold(safeText(relPath))}:`);
       for (const f of fileFindings) {
         lines.push(
           `  ${C.muted(`L${f.line}:${f.col}`)} ${C.rose(f.rule)} used`,
-          `    ${C.slate("Code:")}       ${f.text}`,
+          `    ${C.slate("Code:")}       ${safeText(f.text)}`,
           `    ${C.emerald("Fix:")}        ${f.suggestion}`,
         );
       }

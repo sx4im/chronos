@@ -1,0 +1,116 @@
+{
+  "chronosVersion": "0.3.0",
+  "seed": "42",
+  "nodes": [
+    "client",
+    "store"
+  ],
+  "config": {
+    "network": {
+      "minLatency": 8,
+      "maxLatency": 12,
+      "dropProb": 0,
+      "dupProb": 0
+    },
+    "chaos": {
+      "partitionProb": 0,
+      "crashProb": 0,
+      "restartProb": 0,
+      "maxPartitionMs": 200,
+      "maxCrashFraction": 0.5
+    }
+  },
+  "maxSteps": 100000,
+  "invariant": {
+    "name": "one order per request",
+    "detail": "check() returned false"
+  },
+  "trace": {
+    "seed": "42",
+    "config": {
+      "network": {
+        "minLatency": 8,
+        "maxLatency": 12,
+        "dropProb": 0,
+        "dupProb": 0
+      },
+      "chaos": {
+        "partitionProb": 0,
+        "crashProb": 0,
+        "restartProb": 0,
+        "maxPartitionMs": 200,
+        "maxCrashFraction": 0.5
+      }
+    },
+    "nodes": [
+      "client",
+      "store"
+    ],
+    "events": [
+      {
+        "kind": "send",
+        "from": "client",
+        "to": "store",
+        "summary": "\"order-7\"",
+        "t": 0,
+        "seq": 0
+      },
+      {
+        "kind": "deliver",
+        "from": "client",
+        "to": "store",
+        "summary": "\"order-7\"",
+        "t": 8,
+        "seq": 1
+      },
+      {
+        "kind": "send",
+        "from": "store",
+        "to": "client",
+        "summary": "\"ack\"",
+        "t": 8,
+        "seq": 2
+      },
+      {
+        "kind": "send",
+        "from": "client",
+        "to": "store",
+        "summary": "\"order-7\"",
+        "t": 15,
+        "seq": 3
+      },
+      {
+        "kind": "deliver",
+        "from": "store",
+        "to": "client",
+        "summary": "\"ack\"",
+        "t": 17,
+        "seq": 4
+      },
+      {
+        "kind": "deliver",
+        "from": "client",
+        "to": "store",
+        "summary": "\"order-7\"",
+        "t": 26,
+        "seq": 5
+      },
+      {
+        "kind": "send",
+        "from": "store",
+        "to": "client",
+        "summary": "\"ack\"",
+        "t": 26,
+        "seq": 6
+      },
+      {
+        "kind": "invariant-violation",
+        "name": "one order per request",
+        "detail": "check() returned false",
+        "t": 26,
+        "seq": 7
+      }
+    ],
+    "result": "violation"
+  }
+}

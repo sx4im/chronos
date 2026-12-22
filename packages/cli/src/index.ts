@@ -7,6 +7,7 @@
 // unit-testable. `main()` is the only impure shell: it writes streams, sets
 // process.exitCode, and keeps the process alive while the inspector serves.
 
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { Server } from "node:http";
 import { CHRONOS_VERSION } from "@sx4im/chronos-core";
@@ -20,63 +21,12 @@ import { doctorCommand } from "./doctor.js";
 import { statsCommand } from "./stats.js";
 import { checkCommand } from "./check.js";
 import { exportCommand } from "./export.js";
-import { C, drawBox } from "./ui.js";
-import { ASCII_BANNER } from "./assets/logo.js";
-
-const VERSION = CHRONOS_VERSION;
-
-/** Upper bound on `chronos sweep <scenario> <seeds>`. A million seeds is already
- *  far past any interactive use; beyond that the seed array alone exhausts
- *  memory before a single simulation runs. */
-const MAX_SWEEP_SEEDS = 1_000_000;
-
-function buildHelpText(): string {
-  const header = `${ASCII_BANNER}\n` +
-    `  ${C.badgeIndigo(" CHRONOS CLI ")} ${C.cyan("Deterministic Simulation Tooling")} ${C.slate(`v${VERSION}`)}\n\n`;
-
-  const helpLines = [
-    `${C.bold("Usage")}: ${C.cyan("chronos")} ${C.white("<command>")} ${C.purple("[args]")} ${C.slate("[flags]")}`,
-    "",
-    `${C.bold("Commands")}:`,
-    `  ${C.cyan("replay")}  ${C.purple("<capsule>")} ${C.slate("[scenario]")}   Re-run saved failure (proves bit-identical trace)`,
-    `  ${C.cyan("trace")}   ${C.purple("<capsule>")}              Print event timeline in structured ASCII format`,
-    `  ${C.cyan("sweep")}   ${C.purple("<scenario>")} ${C.slate("[seeds]")}     Run scenario across N seeds (capsules first violator)`,
-    `  ${C.cyan("shrink")}  ${C.purple("<capsule>")} ${C.purple("<scenario>")}   Reduce failing fault config to minimal reproduction`,
-    `  ${C.cyan("open")}    ${C.purple("<capsule>")}              Open Time-Travel Inspector UI preloaded with capsule`,
-    `  ${C.cyan("explain")} ${C.purple("<capsule>")}              Summarize failure via AI (OpenAI, Anthropic, Gemini, custom)`,
-    `  ${C.cyan("stats")}   ${C.purple("<capsule>")}              Display detailed trace metrics from a capsule`,
-    `  ${C.cyan("check")}   ${C.slate("[paths...]")}              Statically scan source files for DST determinism leaks`,
-    `  ${C.cyan("export")}  ${C.purple("<capsule>")} ${C.slate("[flags]")}       Export trace to Markdown/CSV formats`,
-    `  ${C.cyan("doctor")}                        Verify local environment setup, strict mode, & assets`,
-    "",
-    `${C.bold("Ecosystem & Tooling Services")}:`,
-    `  • ${C.cyan("@sx4im/chronos-core")}:   PRNG, Virtual Clock, MinHeap Scheduler, Strict Guards`,
-    `  • ${C.cyan("@sx4im/chronos-net")}:    Seeded Latency, Packet Drops, Duplicates, Chaos Engine`,
-    `  • ${C.cyan("@sx4im/chronos-vitest")}: simTest, expectInvariant, replayTest, State Shrinker`,
-    `  • ${C.cyan("@sx4im/chronos-cli")}:    Failure Replay, Trace Viewer, Seed Sweeper, AI Explanation`,
-    `  • ${C.cyan("Time-Travel Inspector")}: Visual Sequence Diagrams, Trace Timelines & State Scrubbing`,
-    "",
-    `${C.bold("Flags")}:`,
-    `  ${C.amber("--format")}, ${C.amber("-f")}   Export format for export command (markdown|csv)`,
-    `  ${C.amber("--output")}, ${C.amber("-o")}   Custom output file path for export command`,
-    `  ${C.amber("--version")}, ${C.amber("-v")} Show Chronos CLI version`,
-    `  ${C.amber("--help")}, ${C.amber("-h")}    Show help documentation`,
-    "",
-    `${C.bold("AI Explanation Providers (chronos explain)")}:`,
-    `  Set any key: ${C.purple("OPENAI_API_KEY")} | ${C.purple("ANTHROPIC_API_KEY")} | ${C.purple("GEMINI_API_KEY")}`,
-    `  Or Custom:   ${C.purple("LLM_BASE_URL")} + ${C.purple("LLM_API_KEY")} — any OpenAI-compatible endpoint`,
-    `               (Ollama, LM Studio, vLLM, OpenRouter, Groq, …). https required off-loopback.`,
-    "",
-    `${C.bold("Environment Variables")}:`,
-    `  ${C.purple("CHRONOS_SEED")}       Force a single seed for simulation runs`,
-    `  ${C.purple("CHRONOS_MAX_SEEDS")}  Cap count-form seed sweeps (CI speed; explicit arrays exempt)`,
-    `  ${C.purple("CHRONOS_DIR")}        Override default output directory (default: .chronos)`,
-    `  ${C.purple("CHRONOS_STRICT")}     Entropy guard level: route (default) | throw | off`,
-    `  ${C.purple("CHRONOS_MAX_CAPSULE_BYTES")}  Raise the 128 MB capsule read limit`,
-  ];
-
-  return header + drawBox(`${C.indigo("COMMAND REFERENCE")}`, helpLines) + "\n";
-}
+import { MAX_SWEEP_SEEDS } from "@sx4im/chronos-vitest/engine";
+import { C } from "./ui.js";
+import { buildHelpText } from "./help.js";
+import { demoCommand } from "./demo.js";
+import { diffCommand } from "./diff.js";
+import { safeText } from "./sanitize.js";
 
 /** What one invocation produces. `main()` turns this into stream writes and an
  *  exit code; tests assert on it directly. */
@@ -101,10 +51,34 @@ export async function runCommand(
     return { out: buildHelpText() };
   }
   if (cmd === "-v" || cmd === "--version" || cmd === "version") {
-    return { out: `\n  ${C.badgeIndigo(" CHRONOS ")} ${C.white(`v${VERSION}`)}\n\n` };
+    return { out: `CHRONOS v${CHRONOS_VERSION}\n` };
   }
 
+  const json = rest.includes("--json");
+  if (json) {
+    if (!["stats", "replay", "sweep"].includes(cmd)) {
+      return usageError("--json is only available for stats, replay and sweep");
+    }
+    rest = rest.filter((arg) => arg !== "--json");
+  }
+  const report = (r: { exitCode: number; message: string }): RunResult => ({
+    out: (json && r.exitCode === 2 ? JSON.stringify({ error: safeText(r.message) }) : r.message) + "\n",
+    code: r.exitCode,
+  });
+
   switch (cmd) {
+    case "demo": {
+      if (rest.length && (rest.length !== 1 || rest[0] !== "--open")) {
+        return usageError("demo accepts only --open");
+      }
+      const r = await demoCommand(rest[0] === "--open");
+      return { ...report(r), ...(r.server ? { server: r.server } : {}) };
+    }
+    case "diff": {
+      const [a, b] = rest;
+      if (!a || !b || rest.length !== 2) return usageError("diff requires two capsule paths");
+      return report(await diffCommand(a, b));
+    }
     case "doctor": {
       const r = await doctorCommand(rest);
       return { out: r.message + "\n", code: r.exitCode };
@@ -112,26 +86,28 @@ export async function runCommand(
     case "replay": {
       const [capsule, scenario] = rest;
       if (!capsule) return usageError("replay requires a <capsule> path");
-      const r = await replayCommand(capsule, scenario);
-      return { out: r.message + "\n", code: r.exitCode };
+      if (rest.length > 2) return usageError("replay takes a capsule and optional scenario");
+      return report(await replayCommand(capsule, scenario, json));
     }
     case "trace": {
       const [capsule] = rest;
       if (!capsule) return usageError("trace requires a <capsule> path");
+      if (rest.length > 1) return usageError("trace takes one capsule path");
       const r = await traceCommand(capsule);
       return { out: r.lines.map((l) => l + "\n").join(""), code: r.exitCode };
     }
     case "sweep": {
       const [scenario, ...args] = rest;
       if (!scenario) return usageError("sweep requires a <scenario> module path");
-      let seedsArg: string | undefined = args[0];
-      for (const arg of args) {
-        if (arg.startsWith("--seeds=")) seedsArg = arg.split("=")[1];
+      const separate = args[0] === "--seeds";
+      if (args.length > (separate ? 2 : 1) || (separate && !args[1])) {
+        return usageError("sweep expects a single positive integer seed count");
       }
+      const seedsArg = separate ? args[1] : args[0]?.replace(/^--seeds=/, "");
       let seeds: number | undefined;
       if (seedsArg !== undefined) {
         const n = Number(seedsArg);
-        if (!Number.isInteger(n) || n <= 0) {
+        if (!/^\d+$/.test(seedsArg) || !Number.isInteger(n) || n <= 0) {
           return usageError("sweep seeds must be a positive integer");
         }
         // `resolveSeeds` materializes the seed list before the first run, so an
@@ -142,18 +118,28 @@ export async function runCommand(
         seeds = n;
       }
       const r = await sweepCommand(scenario, seeds);
+      if (r.exitCode === 2) return report(r);
+      if (json) {
+        const out = JSON.stringify({
+          runs: r.runs, violating: r.violating.map(String), timedOut: r.timedOut.map(String),
+          livenessSkipped: r.livenessSkipped.map(String), firstCapsulePath: r.firstCapsulePath ?? null,
+        }, null, 2);
+        return { out: out + "\n", code: r.exitCode };
+      }
       const violating = r.violating.map((s) => `  violating seed: ${s}\n`).join("");
       return { out: r.message + "\n" + violating, code: r.exitCode };
     }
     case "shrink": {
       const [capsule, scenario] = rest;
       if (!capsule) return usageError("shrink requires a <capsule> path");
+      if (rest.length > 2) return usageError("shrink takes a capsule and optional scenario");
       const r = await shrinkCommand(capsule, scenario);
       return { out: r.message + "\n", code: r.exitCode };
     }
     case "open": {
       const [capsule] = rest;
       if (!capsule) return usageError("open requires a <capsule> path");
+      if (rest.length > 1) return usageError("open takes one capsule path");
       const r = await openCommand(capsule, { serve: true });
       return {
         out: r.message + "\n",
@@ -164,14 +150,15 @@ export async function runCommand(
     case "explain": {
       const [capsule] = rest;
       if (!capsule) return usageError("explain requires a <capsule> path");
+      if (rest.length > 1) return usageError("explain takes one capsule path");
       const r = await explainCommand(capsule);
       return { out: r.message + "\n", code: r.exitCode };
     }
     case "stats": {
       const [capsule] = rest;
       if (!capsule) return usageError("stats requires a <capsule> path");
-      const r = await statsCommand(capsule);
-      return { out: r.message + "\n", code: r.exitCode };
+      if (rest.length > 1) return usageError("stats takes one capsule path");
+      return report(await statsCommand(capsule, json));
     }
     case "check": {
       const r = await checkCommand(rest);
@@ -181,19 +168,28 @@ export async function runCommand(
       const [capsule] = rest;
       if (!capsule) return usageError("export requires a <capsule> path");
 
-      // Parse format and output flags if any
       let format: "csv" | "markdown" | "md" | undefined;
       let output: string | undefined;
-      for (let i = 0; i < rest.length; i++) {
+      for (let i = 1; i < rest.length; i++) {
         const arg = rest[i]!;
-        if (arg === "-f" || arg === "--format") {
-          format = rest[i + 1] as "csv" | "markdown" | "md";
-        } else if (arg.startsWith("--format=")) {
-          format = arg.slice("--format=".length) as "csv" | "markdown" | "md";
-        } else if (arg === "-o" || arg === "--output") {
-          output = rest[i + 1];
-        } else if (arg.startsWith("--output=")) {
-          output = arg.slice("--output=".length);
+        const equals = arg.indexOf("=");
+        const flag = equals < 0 ? arg : arg.slice(0, equals);
+        const value = equals < 0 ? rest[++i] : arg.slice(equals + 1);
+        if (!["-f", "--format", "-o", "--output"].includes(flag)) {
+          return usageError(`unknown export option "${safeText(flag)}"`);
+        }
+        if (!value || (equals < 0 && value.startsWith("-"))) {
+          return usageError(`${flag} requires a value`);
+        }
+        if (flag === "-f" || flag === "--format") {
+          if (format !== undefined) return usageError("specify only one export format");
+          if (value !== "csv" && value !== "markdown" && value !== "md") {
+            return usageError("export format must be markdown, md or csv");
+          }
+          format = value;
+        } else {
+          if (output !== undefined) return usageError("specify only one export destination");
+          output = value;
         }
       }
 
@@ -201,7 +197,7 @@ export async function runCommand(
       return { out: r.message + "\n", code: r.exitCode };
     }
     default:
-      return usageError(`unknown command "${cmd}"`);
+      return usageError(`unknown command "${safeText(cmd)}"`);
   }
 }
 
@@ -227,8 +223,6 @@ async function main(): Promise<void> {
   }
 }
 
-import { realpathSync } from "node:fs";
-
 function isEntrypoint(): boolean {
   const arg1 = process.argv[1];
   if (!arg1) return false;
@@ -241,7 +235,7 @@ function isEntrypoint(): boolean {
 
 if (isEntrypoint()) {
   void main().catch((e) => {
-    process.stderr.write(`chronos: ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(`chronos: ${safeText(e instanceof Error ? e.message : e)}\n`);
     process.exitCode = 1;
   });
 }

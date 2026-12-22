@@ -539,11 +539,9 @@ describe("chronos open — server hardening (B6)", () => {
       // able to frame it and overlay clicks.
       expect(csp).toContain("frame-ancestors 'none'");
       expect(capRes.headers.get("x-frame-options")).toBe("DENY");
-      // A response carrying both a meta CSP and a header CSP enforces their
-      // INTERSECTION. index.html loads its webfonts from the Google origins, so
-      // omitting them here silently blocked the app's own fonts.
-      expect(styleSrc).toContain("https://fonts.googleapis.com");
-      expect(csp).toContain("https://fonts.gstatic.com");
+      // Local inspection never requires a connection to a font host.
+      expect(styleSrc).not.toContain("https:");
+      expect(csp).toContain("font-src 'self' data:;");
     } finally {
       r.server?.close();
     }
@@ -552,8 +550,8 @@ describe("chronos open — server hardening (B6)", () => {
   it("responds to an internal error with a content-free 500 (text/plain, nosniff)", async () => {
     const tmpDist = join(dir, "inspector-dist-500");
     mkdirSync(tmpDist, { recursive: true });
-    // Deliberately NO index.html: a request to a missing path falls through to
-    // the SPA fallback, whose readFile(index.html) throws → catch → 500.
+    const index = join(tmpDist, "index.html");
+    writeFileSync(index, "<!doctype html><title>chronos</title>");
     const prev = process.env.CHRONOS_INSPECTOR_DIST;
     process.env.CHRONOS_INSPECTOR_DIST = tmpDist;
     let r: Awaited<ReturnType<typeof openCommand>>;
@@ -565,6 +563,8 @@ describe("chronos open — server hardening (B6)", () => {
     }
     const port = Number(r.url!.match(/localhost:(\d+)/)![1]!);
     try {
+      // Simulate an asset disappearing between startup and the SPA fallback.
+      rmSync(index);
       const got = await fetch(`http://localhost:${port}/a-missing-deep-link`);
       expect(got.status).toBe(500);
       const text = await got.text();

@@ -14,6 +14,7 @@ import {
 } from "@sx4im/chronos-vitest/engine";
 import type { ChaosConfig, NetworkConfig, NetworkFactory } from "@sx4im/chronos-core";
 import { toFileUrl, resolveScenarioPath } from "./util.js";
+import { safeText } from "./sanitize.js";
 
 /** A scenario module for sweeps: the system-under-test plus its config. `seeds`
  * is supplied by the sweep itself, never the module. */
@@ -43,6 +44,10 @@ export interface SweepResult {
   message: string;
   /** Every violating seed, in run order. */
   violating: bigint[];
+  /** Seeds which exhausted the step budget before the queue drained. */
+  timedOut: bigint[];
+  /** Timed-out seeds which also skipped a registered liveness check. */
+  livenessSkipped: bigint[];
   /** Total seeds executed. */
   runs: number;
   /** Path of the first violator's capsule, if any. */
@@ -100,29 +105,56 @@ export async function sweepSeeds(
   const dir = opts.chronosDir ?? process.env.CHRONOS_DIR ?? ".chronos";
   const simOpts = toSimTestOptions(opts);
   const violating: bigint[] = [];
+  const timedOut: bigint[] = [];
+  const livenessSkipped: bigint[] = [];
   let firstCapsulePath: string | undefined;
   let run = 0;
 
-  for (const seed of resolveSeeds(simOpts)) {
-    run++;
-    const sim = buildSimulator(simOpts, seed);
-    const { violation } = await executeScenario(sim, opts.body);
-    if (violation !== undefined) {
-      violating.push(seed);
-      if (firstCapsulePath === undefined) {
-        firstCapsulePath = await writeCapsule(dir, seed, sim, violation);
+  let current: bigint | undefined;
+  try {
+    for (const seed of resolveSeeds(simOpts)) {
+      current = seed;
+      const sim = buildSimulator(simOpts, seed);
+      const { violation, timedOut: truncated } = await executeScenario(sim, opts.body);
+      run++;
+      if (truncated) {
+        timedOut.push(seed);
+        if (sim.hasLivenessInvariants) livenessSkipped.push(seed);
       }
+      if (violation !== undefined) {
+        violating.push(seed);
+        if (firstCapsulePath === undefined) {
+          firstCapsulePath = await writeCapsule(dir, seed, sim, violation);
+        }
+      }
+      onProgress?.(run, seed, violation !== undefined);
     }
-    onProgress?.(run, seed, violation !== undefined);
+  } catch (error) {
+    const at = current === undefined ? "" : ` at seed ${current}`;
+    return {
+      exitCode: 2,
+      message: `Sweep failed${at}: ${safeText(error instanceof Error ? error.message : error)}`,
+      runs: run,
+      violating,
+      timedOut,
+      livenessSkipped,
+      ...(firstCapsulePath === undefined ? {} : { firstCapsulePath }),
+    };
   }
 
   const result: SweepResult = {
-    exitCode: 0,
+    exitCode: livenessSkipped.length ? 1 : 0,
     message:
       `chronos sweep: ran ${run} seed${run === 1 ? "" : "s"}, ${violating.length} violated` +
-      (firstCapsulePath !== undefined ? ` — first capsule: ${firstCapsulePath}` : "") +
+      (timedOut.length ? `, ${timedOut.length} reached maxSteps (first seed ${timedOut[0]})` : "") +
+      (livenessSkipped.length
+        ? `, ${livenessSkipped.length} skipped liveness checks (first seed ${livenessSkipped[0]})`
+        : "") +
+      (firstCapsulePath !== undefined ? ` — first capsule: ${safeText(firstCapsulePath)}` : "") +
       ".",
     violating,
+    timedOut,
+    livenessSkipped,
     runs: run,
   };
   if (firstCapsulePath !== undefined) result.firstCapsulePath = firstCapsulePath;
@@ -130,18 +162,17 @@ export async function sweepSeeds(
 }
 
 /** Load a scenario module and sweep it across `seedCount` seeds (default 1000). */
-export async function sweepCommand(
-  scenarioPath: string,
-  seedCount?: number,
-): Promise<SweepResult> {
+export async function sweepCommand(scenarioPath: string, seedCount?: number): Promise<SweepResult> {
   let scenario: ScenarioSweepModule;
   try {
     scenario = await loadSweepScenario(scenarioPath);
   } catch (e) {
     return {
       exitCode: 2,
-      message: `could not import scenario "${scenarioPath}": ${e instanceof Error ? e.message : String(e)}`,
+      message: `could not import scenario "${safeText(scenarioPath)}": ${safeText(e instanceof Error ? e.message : e)}`,
       violating: [],
+      timedOut: [],
+      livenessSkipped: [],
       runs: 0,
     };
   }

@@ -18,9 +18,10 @@
 // (path confinement + content-free errors per the B4 audit).
 
 import { dirname } from "node:path";
-import { shrinkCapsule } from "@sx4im/chronos-vitest/engine";
+import { InvalidCapsule, shrinkCapsule } from "@sx4im/chronos-vitest/engine";
 import { resolveCapsulePath, capsuleReadError } from "./util.js";
 import { loadScenario, type ScenarioModule } from "./replay.js";
+import { safeText } from "./sanitize.js";
 
 export interface ShrinkCommandResult {
   exitCode: number;
@@ -53,7 +54,7 @@ export async function shrinkCommand(
         `still reproduces the violation — a smaller, more actionable failure capsule.\n` +
         `But shrinking RE-RUNS the system-under-test under simpler fault configs, so it needs ` +
         `the SAME scenario module that produced the capsule:\n\n` +
-        `  $ chronos shrink ${capsulePath} <path/to/scenario.{js,ts}>\n\n` +
+        `  $ chronos shrink ${safeText(capsulePath)} <path/to/scenario.{js,ts}>\n\n` +
         `where the module exports { body, netFactory? } — the same shape \`chronos replay\` takes, ` +
         `and the SAME network the failing run used (else the baseline won't reproduce and shrink ` +
         `exits 1).`,
@@ -67,7 +68,7 @@ export async function shrinkCommand(
     return {
       exitCode: 2,
       message:
-        `could not import scenario "${scenarioPath}": ${e instanceof Error ? e.message : String(e)}\n` +
+        `could not import scenario "${safeText(scenarioPath)}": ${safeText(e instanceof Error ? e.message : e)}\n` +
         `Tip: .ts scenarios need a TS-aware runner (vitest/tsx); build to .js or run under tsx.`,
     };
   }
@@ -83,10 +84,13 @@ export async function shrinkCommand(
       ...(result.shrunkPath !== undefined ? { shrunkPath: result.shrunkPath } : {}),
     };
   } catch (e) {
-    // `shrinkCapsule` throws only on a capsule read failure (InvalidCapsule /
-    // ENOENT) — its non-reproducing outcome is a returned exit-1, not a throw.
-    // Map the read failure to the same content-free capsule-read message
-    // `chronos replay` uses (basename only — never the absolute path or bytes).
-    return { exitCode: 2, message: capsuleReadError(capsulePath, e) };
+    const syscall = (e as NodeJS.ErrnoException | null)?.syscall;
+    if (e instanceof InvalidCapsule || syscall === "open" || syscall === "read" || syscall === "fstat") {
+      return { exitCode: 2, message: capsuleReadError(capsulePath, e) };
+    }
+    return {
+      exitCode: 2,
+      message: `Shrink failed: ${safeText(e instanceof Error ? e.message : e)}`,
+    };
   }
 }
