@@ -105,6 +105,7 @@ The [read-only MCP server](https://docs-site-chronos.vercel.app/guide/agents) gi
 | [CRDT register](examples/crdt) | Do replicas converge on the last write after recovery? |
 | [Gossip](examples/gossip) | Can a stale delivery roll back a record? |
 | [Two-phase commit](examples/twophase-commit) | Can participants reach conflicting decisions? |
+| [Distributed lock](examples/distributed-lock) | Can a delayed renewal leave two clients holding the same lease? |
 
 ## Upgrading from 0.3
 

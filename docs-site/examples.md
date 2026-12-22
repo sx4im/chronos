@@ -5,7 +5,7 @@ description: Run Chronos examples for retries, replicated counters, Raft electio
 
 # Distributed systems examples
 
-Start with the [duplicate order](/guide/quickstart) for a single test you can copy. The five [repository examples](https://github.com/sx4im/chronos/tree/main/examples) exercise larger protocols. Each model specifies the property it checks and the faults it allows.
+Start with the [duplicate order](/guide/quickstart) for a single test you can copy. The six [repository examples](https://github.com/sx4im/chronos/tree/main/examples) exercise larger protocols. Each model specifies the property it checks and the faults it allows.
 
 ## Run an example
 
@@ -46,5 +46,9 @@ In the [gossip test](https://github.com/sx4im/chronos/tree/main/examples/gossip)
 ## Two-phase commit
 
 The [transaction test](https://github.com/sx4im/chronos/tree/main/examples/twophase-commit) covers both votes, coordinator timeouts and retries. A commit requires unanimous approval and a coordinator commit decision. Committed and aborted participants must never coexist. A lost decision can leave a participant undecided.
+
+## Distributed lock with expiring leases
+
+The [lease test](https://github.com/sx4im/chronos/tree/main/examples/distributed-lock) checks that two clients never hold the lock at once. A delayed renewal must arrive before the lease expires. The test sweeps 500 seeds with network faults, then demonstrates why timing a lease from the reply can give two clients overlapping access.
 
 The register, gossip and transaction suites each run 1,000 seeds by default. To build your own workload, [inject the environment](/guide/di), define a safety or liveness property, then [choose the network faults](/concepts/network).
