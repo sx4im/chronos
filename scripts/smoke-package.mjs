@@ -63,6 +63,8 @@ const npm = (...specs) =>
       ? [join(dirname(node), "node_modules/npm/bin/npm-cli.js")]
       : []),
     "install",
+    "--prefix",
+    dir,
     "--ignore-scripts",
     "--no-fund",
     "--no-audit",
@@ -174,6 +176,7 @@ async function checkStandalone() {
   accessSync(windows ? bin + ".cmd" : bin);
   const version = windows ? cli(["--version"]) : run(bin, ["--version"]);
   assert.equal(version.trim(), "CHRONOS v" + manifest.version);
+  assert.equal(cli(["sweep", "--help"]), cli(["--help"]));
   for (const name of ["retry.mjs", "retry-42.json"])
     copyFileSync(fixture(name), local(name));
   assert.match(cli(["doctor", "retry.mjs"]), /HEALTHY/);
@@ -248,6 +251,8 @@ function checkExamples() {
     JSON.stringify({
       compilerOptions: {
         strict: true,
+        types: [],
+        noUncheckedSideEffectImports: true,
         noUncheckedIndexedAccess: true,
         noEmit: true,
         target: "ES2022",

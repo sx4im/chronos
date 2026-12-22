@@ -49,7 +49,7 @@ export async function runCommand(
   cmd: string | undefined,
   rest: string[],
 ): Promise<RunResult> {
-  if (!cmd || cmd === "-h" || cmd === "--help" || cmd === "help") {
+  if (!cmd || cmd === "help" || [cmd, ...rest].some((arg) => arg === "-h" || arg === "--help")) {
     return { out: buildHelpText() };
   }
   if (cmd === "-v" || cmd === "--version" || cmd === "version") {

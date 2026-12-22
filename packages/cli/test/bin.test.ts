@@ -20,6 +20,17 @@ describe("runCommand — dispatch surface", () => {
     }
   });
 
+  it("shows help before reading paths or starting a subcommand", async () => {
+    const help = await runCommand("--help", []);
+    for (const cmd of [
+      "sweep", "demo", "diff", "replay", "trace", "shrink", "open", "explain",
+      "check", "doctor", "stats", "export", "mcp",
+    ]) {
+      expect(await runCommand(cmd, ["--help"]), cmd).toEqual(help);
+      expect(await runCommand(cmd, ["missing.json", "-h"]), cmd).toEqual(help);
+    }
+  });
+
   it("version variants print the version", async () => {
     for (const cmd of ["-v", "--version", "version"]) {
       const r = await runCommand(cmd, []);

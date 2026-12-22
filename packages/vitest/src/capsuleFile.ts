@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { lstat, open, type FileHandle } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 
 /** Validation errors never echo file contents. */
@@ -25,9 +25,16 @@ function tooLarge(limit: number): InvalidCapsule {
   );
 }
 
+// Only expose the operations we use so the bundled adapter declarations
+// also work in projects that do not load ambient Node types.
+interface CapsuleReader {
+  stat(): Promise<{ size: number; isFile(): boolean }>;
+  read(buffer: Uint8Array, offset: number, length: number): Promise<{ bytesRead: number }>;
+}
+
 /** Use the same descriptor for metadata and bytes. Read one extra byte at the
  * limit so an exact-size file succeeds and growth during the read is bounded. */
-export async function readBoundedFile(file: FileHandle, limit: number): Promise<string> {
+export async function readBoundedFile(file: CapsuleReader, limit: number): Promise<string> {
   if (!Number.isSafeInteger(limit) || limit < 0) {
     throw new InvalidCapsule("capsule byte limit must be a non-negative safe integer");
   }
@@ -35,7 +42,7 @@ export async function readBoundedFile(file: FileHandle, limit: number): Promise<
   if (!info.isFile()) throw new InvalidCapsule("capsule must be a regular file");
   if (info.size > limit) throw tooLarge(limit);
 
-  const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, limit + 1));
+  const buffer = Buffer.alloc(Math.min(64 * 1024, limit + 1));
   const decoder = new StringDecoder("utf8");
   let data = "";
   let remaining = limit;
