@@ -67,6 +67,7 @@ export async function serveInspector(
       if (url === "/capsule") {
         res.writeHead(200, {
           "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
           ...SECURITY_HEADERS,
         });
         res.end(snapshot);

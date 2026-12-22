@@ -13,7 +13,7 @@
 // in-simulation entropy ban is untouched.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { traceCommand } from "../src/trace.js";
@@ -25,6 +25,7 @@ import { checkCommand } from "../src/check.js";
 import { sweepCommand } from "../src/sweep.js";
 import { resolveCapsulePath, resolveScenarioPath, CapsulePathRefused } from "../src/util.js";
 import { sanitizeText, safeText, escapeCsvCell, escapeMarkdownCell } from "../src/sanitize.js";
+import { testLink } from "./testLink.js";
 
 const ESC = "\x1b";
 
@@ -281,7 +282,7 @@ describe("chronos stats / export — the other untrusted sinks", () => {
 });
 
 describe("chronos check — directory walk", () => {
-  it("terminates on a symlink cycle instead of recursing forever", async () => {
+  it("terminates on a symlink cycle instead of recursing forever", async (context) => {
     // `stat()` follows links, so `ln -s .. loop` inside a scanned tree used to
     // make the walk recurse until the stack blew — taking `chronos doctor`,
     // which calls check, down with it.
@@ -290,7 +291,7 @@ describe("chronos check — directory walk", () => {
       const sub = join(root, "src");
       mkdirSync(sub);
       writeFileSync(join(sub, "ok.ts"), "export const a = 1;\n", "utf8");
-      symlinkSync(root, join(sub, "loop"), "dir");
+      testLink(context, root, join(sub, "loop"), "dir");
       const r = await checkCommand([root]);
       expect(r.exitCode).toBe(0);
     } finally {
@@ -315,38 +316,47 @@ describe("chronos sweep — scenario path confinement", () => {
     }
   });
 
-  it("refuses symlinked capsules and scenarios that escape the allowed roots", () => {
+  it("refuses symlinked capsules and scenarios that escape the allowed roots", (context) => {
     const outside = mkdtempSync(join(tmpdir(), "chronos-outside-sym-"));
     try {
       const extCap = join(outside, "secret.json");
       writeFileSync(extCap, "{}", "utf8");
       const linkCap = join(dir, "link-cap.json");
-      symlinkSync(extCap, linkCap);
+      testLink(context, extCap, linkCap);
       expect(() => resolveCapsulePath(linkCap)).toThrow(CapsulePathRefused);
 
       const extScen = join(outside, "scen.mjs");
       writeFileSync(extScen, "export const body = () => {};\n", "utf8");
       const linkScen = join(dir, "link-scen.mjs");
-      symlinkSync(extScen, linkScen);
+      testLink(context, extScen, linkScen);
       expect(() => resolveScenarioPath(linkScen)).toThrow(CapsulePathRefused);
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
   });
 
-  it("refuses export --output outside allowed roots or through a symlink", async () => {
+  it("refuses export --output outside allowed roots", async () => {
     const p = hostileCapsule("exp-confine.json", "ok");
     const outside = mkdtempSync(join(tmpdir(), "chronos-outside-exp-"));
     try {
       const outsideTarget = join(outside, "pwned.md");
-      const r1 = await exportCommand(p, { format: "markdown", output: outsideTarget });
-      expect(r1.exitCode).toBe(2);
+      const result = await exportCommand(p, { format: "markdown", output: outsideTarget });
+      expect(result.exitCode).toBe(2);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 
+  it("refuses export --output through a symlink", async (context) => {
+    const p = hostileCapsule("exp-sym.json", "ok");
+    const outside = mkdtempSync(join(tmpdir(), "chronos-outside-exp-"));
+    try {
+      const outsideTarget = join(outside, "report.md");
       const symOut = join(dir, "sym-out.md");
       writeFileSync(outsideTarget, "original", "utf8");
-      symlinkSync(outsideTarget, symOut);
-      const r2 = await exportCommand(p, { format: "markdown", output: symOut });
-      expect(r2.exitCode).toBe(2);
+      testLink(context, outsideTarget, symOut);
+      const result = await exportCommand(p, { format: "markdown", output: symOut });
+      expect(result.exitCode).toBe(2);
       expect(readFileSync(outsideTarget, "utf8")).toBe("original");
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -415,8 +425,8 @@ describe("timeout results are not displayed as OK", () => {
 
 describe("path confinement — names that merely start with '..'", () => {
   it("accepts a file named ..foo inside an allowed root", () => {
-    const p = join(dir, "..foo.json");
-    expect(resolveCapsulePath(p)).toBe(p);
+    const p = hostileCapsule("..foo.json", "ok");
+    expect(resolveCapsulePath(p)).toBe(realpathSync(p));
   });
 
   it("still refuses a real parent-directory escape", () => {

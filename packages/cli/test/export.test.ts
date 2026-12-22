@@ -6,7 +6,6 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +16,7 @@ import { readCapsule } from "@sx4im/chronos-vitest/engine";
 import { exportCommand } from "../src/export.js";
 import { writeExport } from "../src/exportFile.js";
 import { runCommand } from "../src/index.js";
+import { testLink } from "./testLink.js";
 
 const fixture = fileURLToPath(new URL("../../vitest/test/fixtures/flush-9.json", import.meta.url));
 let dir: string;
@@ -63,14 +63,14 @@ describe("export destinations", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")(
+  it(
     "rejects source aliases and dangling symbolic links",
-    async () => {
+    async (context) => {
       const alias = join(dir, "alias.json");
-      symlinkSync(source, alias);
+      testLink(context, source, alias);
       expect((await exportCommand(alias, { output: source })).exitCode).toBe(2);
       const missing = join(dir, "missing");
-      symlinkSync(missing, output);
+      testLink(context, missing, output);
       expect((await exportCommand(source, { output })).exitCode).toBe(2);
       expect(existsSync(missing)).toBe(false);
       expect(await readCapsule(source)).toMatchObject({ seed: "9" });

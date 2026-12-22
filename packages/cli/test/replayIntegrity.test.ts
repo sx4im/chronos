@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readCapsule, runSimTest, type SimTestBody } from "@sx4im/chronos-vitest/engine";
 import { exportCommand } from "../src/export.js";
@@ -11,6 +11,8 @@ import { shrinkCommand } from "../src/shrink.js";
 import { statsCommand } from "../src/stats.js";
 import { sweepCommand, sweepSeeds } from "../src/sweep.js";
 import { traceCommand } from "../src/trace.js";
+import { CapsulePathRefused, resolveCapsulePath } from "../src/util.js";
+import { testLink } from "./testLink.js";
 
 let root: string;
 let dir: string;
@@ -82,17 +84,40 @@ describe("one validated capsule snapshot", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")(
+  it("accepts a configured root alias and its canonical path while denying escapes", async (context) => {
+    const alias = join(root, "alias");
+    const other = join(root, "outside");
+    mkdirSync(other);
+    writeFileSync(join(other, "9.json"), readFileSync(path));
+    testLink(context, dir, alias, "dir");
+    testLink(context, other, join(dir, "exit"), "dir");
+    vi.stubEnv("CHRONOS_DIR", alias);
+
+    const canonical = realpathSync(path);
+    for (const file of [join(alias, relative(dir, path)), canonical]) {
+      expect(resolveCapsulePath(file)).toBe(canonical);
+      expect((await replayCommand(file)).exitCode).toBe(0);
+    }
+    for (const file of [
+      join(other, "9.json"),
+      join(alias, "exit", "9.json"),
+      join(realpathSync(dir), "exit", "9.json"),
+    ]) {
+      expect(() => resolveCapsulePath(file)).toThrow(CapsulePathRefused);
+    }
+  });
+
+  it(
     "keeps reads confined and allows verified in-root aliases",
-    async () => {
+    async (context) => {
       const local = join(dir, "local.json");
-      symlinkSync(path, local);
+      testLink(context, path, local);
       expect((await traceCommand(local)).exitCode).toBe(0);
       expect((await exportCommand(path, { output: local })).exitCode).toBe(2);
       const outside = join(root, "outside.json");
       const alias = join(dir, "alias.json");
       writeFileSync(outside, readFileSync(path));
-      symlinkSync(outside, alias);
+      testLink(context, outside, alias);
       for (const result of [
         await replayCommand(alias),
         await traceCommand(alias),
@@ -102,7 +127,7 @@ describe("one validated capsule snapshot", () => {
         await shrinkCommand(alias),
       ]) {
         expect(result.exitCode).toBe(2);
-        expect(JSON.stringify(result)).not.toContain(root);
+        expect(JSON.stringify(result)).not.toContain(basename(root));
         expect(JSON.stringify(result)).not.toContain("scheduled");
       }
       vi.stubEnv("CHRONOS_ALLOW_OUTSIDE_CAPSULES", "1");

@@ -9,12 +9,12 @@
 // so tests don't pollute the repo's `.chronos/`.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { request as httpRequest, type IncomingHttpHeaders, type Server } from "node:http";
 import { runSimTest, readCapsule } from "@sx4im/chronos-vitest/engine";
 import { replayCommand, loadScenario } from "../src/replay.js";
 import { sweepCommand, sweepSeeds } from "../src/sweep.js";
@@ -29,18 +29,16 @@ import { resolveCapsulePath, capsuleReadError, CapsulePathRefused, toFileUrl } f
 import { replayCapsule } from "@sx4im/chronos-vitest/engine";
 import { body, netFactory, nodes } from "./fixtures/counterScenario.js";
 
-// Fire a raw HTTP/1.1 request with a chosen Host header. The server's
-// DNS-rebinding defense (B6) checks `req.headers.host`, which undici's `fetch`
-// forbids setting — so these tests use node:http directly to impersonate a
-// non-loopback host.
+// Use the bound address directly. Explicit Host headers exercise the DNS
+// rebinding checks, and unpooled requests leave no idle timers for simulations.
 function rawGet(
   port: number,
   urlPath: string,
-  hostHeader: string,
+  hostHeader = "127.0.0.1:" + port,
 ): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
     const req = httpRequest(
-      { hostname: "127.0.0.1", port, path: urlPath, method: "GET", headers: { Host: hostHeader } },
+      { hostname: "127.0.0.1", port, path: urlPath, agent: false, headers: { Host: hostHeader } },
       (res) => {
         let body = "";
         res.setEncoding("utf8");
@@ -48,10 +46,18 @@ function rawGet(
           body += c;
         });
         res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+        res.on("error", reject);
       },
     );
     req.on("error", reject);
     req.end();
+  });
+}
+
+async function closeInspector(server: Server | undefined): Promise<void> {
+  if (!server) return;
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
   });
 }
 
@@ -60,13 +66,19 @@ const fixtureFaulty = path.resolve(__dirname, "fixtures/counterScenario.ts");
 const fixtureReliable = path.resolve(__dirname, "fixtures/reliableScenario.ts");
 const fixtureNoBody = path.resolve(__dirname, "fixtures/noBodyScenario.ts");
 
+let root: string;
 let dir: string;
+let outside: string;
 let capsulePath: string;
 let prevChronosDir: string | undefined;
 let prevNimKey: string | undefined;
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "chronos-cli-"));
+  root = mkdtempSync(join(tmpdir(), "chronos-cli-"));
+  dir = join(root, "allowed");
+  mkdirSync(dir);
+  outside = join(root, "outside.json");
+  writeFileSync(outside, "{}");
   prevChronosDir = process.env.CHRONOS_DIR;
   process.env.CHRONOS_DIR = dir;
   // Produce a known-failing capsule from the buggy counter via the engine.
@@ -80,7 +92,7 @@ afterAll(() => {
   else process.env.CHRONOS_DIR = prevChronosDir;
   if (prevNimKey === undefined) delete process.env.NVIDIA_API_KEY;
   else process.env.NVIDIA_API_KEY = prevNimKey;
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe("chronos replay", () => {
@@ -218,23 +230,23 @@ describe("chronos open", () => {
       if (prev === undefined) delete process.env.CHRONOS_INSPECTOR_DIST;
       else process.env.CHRONOS_INSPECTOR_DIST = prev;
     }
-    expect(r.exitCode).toBe(0);
-    expect(r.url).toMatch(/^http:\/\/localhost:\d+\/\?capsule=%2Fcapsule$/);
-    const port = r.url!.match(/localhost:(\d+)/)![1]!;
     try {
+      expect(r.exitCode).toBe(0);
+      expect(r.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?capsule=%2Fcapsule$/);
+      const port = Number(new URL(r.url!).port);
       // The inspector shell (SPA fallback not needed for `/`).
-      const html = await (await fetch(`http://localhost:${port}/`)).text();
+      const { body: html } = await rawGet(port, "/");
       expect(html).toContain("chronos");
       // The preload endpoint streams the capsule JSON verbatim.
       const cap = await readCapsule(capsulePath);
-      const served = (await (await fetch(`http://localhost:${port}/capsule`)).json()) as {
+      const served = JSON.parse((await rawGet(port, "/capsule")).body) as {
         seed: string;
         trace: { seed: string };
       };
       expect(served.seed).toBe(cap.seed);
       expect(served.trace.seed).toBe(cap.trace.seed);
     } finally {
-      r.server?.close();
+      await closeInspector(r.server);
     }
   });
 });
@@ -423,26 +435,26 @@ describe("toFileUrl — non-file: schemes rejected (B7)", () => {
 // it — and the resulting error never echoes the full absolute path.
 describe("capsule path confinement + safe errors (B4)", () => {
   it("refuses an absolute path outside every allowed root", () => {
-    expect(() => resolveCapsulePath("/etc/passwd")).toThrow(CapsulePathRefused);
-    // The message is confined to a safe basename — never the full /etc/passwd.
+    expect(() => resolveCapsulePath(outside)).toThrow(CapsulePathRefused);
+    // Only the safe basename should appear, including on a Windows drive.
     try {
-      resolveCapsulePath("/etc/passwd");
+      resolveCapsulePath(outside);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      expect(msg).toContain("passwd"); // basename only
-      expect(msg).not.toContain("/etc/passwd"); // full path must not leak
+      expect(msg).toContain(path.basename(outside));
+      expect(msg).not.toContain(root);
     }
   });
 
   it("refuses a relative path that escapes the allowed roots", () => {
     // `..` chains resolving above cwd → rejected by the relative() check.
-    expect(() => resolveCapsulePath("../../../etc/passwd")).toThrow(CapsulePathRefused);
-    expect(() => resolveCapsulePath("../../../../etc/passwd")).toThrow(CapsulePathRefused);
+    expect(() => resolveCapsulePath(join("..", "outside.json"))).toThrow(CapsulePathRefused);
+    expect(() => resolveCapsulePath(join("..", "..", "outside.json"))).toThrow(CapsulePathRefused);
   });
 
   it("allows a capsule under CHRONOS_DIR (used by the suite itself)", () => {
     const underDir = join(dir, "sub", "deep", "5.json");
-    expect(resolveCapsulePath(underDir)).toBe(underDir);
+    expect(resolveCapsulePath(underDir)).toBe(join(realpathSync(dir), "sub", "deep", "5.json"));
   });
 
   it("allows a relative path under cwd", () => {
@@ -455,7 +467,7 @@ describe("capsule path confinement + safe errors (B4)", () => {
     const prev = process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES;
     try {
       process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES = "1";
-      expect(resolveCapsulePath("/etc/passwd")).toBe("/etc/passwd");
+      expect(resolveCapsulePath(outside)).toBe(realpathSync(outside));
     } finally {
       if (prev === undefined) delete process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES;
       else process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES = prev;
@@ -505,8 +517,8 @@ describe("chronos open — server hardening (B6)", () => {
       if (prev === undefined) delete process.env.CHRONOS_INSPECTOR_DIST;
       else process.env.CHRONOS_INSPECTOR_DIST = prev;
     }
-    const port = Number(r.url!.match(/localhost:(\d+)/)![1]!);
     try {
+      const port = Number(new URL(r.url!).port);
       // Non-loopback Host → rejected before any handler logic runs.
       const attacker = await rawGet(port, "/", "attacker.com");
       expect(attacker.status).toBe(403);
@@ -519,11 +531,13 @@ describe("chronos open — server hardening (B6)", () => {
       expect(ip.status).toBe(200);
 
       // The preload endpoint carries the security headers.
-      const capRes = await fetch(`http://localhost:${port}/capsule`);
-      expect(capRes.headers.get("content-type")).toContain("application/json");
-      expect(capRes.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(capRes.headers.get("referrer-policy")).toBe("no-referrer");
-      const csp = capRes.headers.get("content-security-policy") ?? "";
+      const { status, headers } = await rawGet(port, "/capsule");
+      expect(status).toBe(200);
+      expect(headers["content-type"]).toContain("application/json");
+      expect(headers["cache-control"]).toBe("no-store");
+      expect(headers["x-content-type-options"]).toBe("nosniff");
+      expect(headers["referrer-policy"]).toBe("no-referrer");
+      const csp = String(headers["content-security-policy"] ?? "");
       expect(csp).toContain("connect-src 'self'");
       // script-src must be 'self'-only — NO 'unsafe-inline' (the XSS-relevant
       // directive; inline script is blocked in production per the audit).
@@ -538,12 +552,12 @@ describe("chronos open — server hardening (B6)", () => {
       // The page renders an untrusted capsule, so a hostile site must not be
       // able to frame it and overlay clicks.
       expect(csp).toContain("frame-ancestors 'none'");
-      expect(capRes.headers.get("x-frame-options")).toBe("DENY");
+      expect(headers["x-frame-options"]).toBe("DENY");
       // Local inspection never requires a connection to a font host.
       expect(styleSrc).not.toContain("https:");
       expect(csp).toContain("font-src 'self' data:;");
     } finally {
-      r.server?.close();
+      await closeInspector(r.server);
     }
   });
 
@@ -561,18 +575,17 @@ describe("chronos open — server hardening (B6)", () => {
       if (prev === undefined) delete process.env.CHRONOS_INSPECTOR_DIST;
       else process.env.CHRONOS_INSPECTOR_DIST = prev;
     }
-    const port = Number(r.url!.match(/localhost:(\d+)/)![1]!);
     try {
+      const port = Number(new URL(r.url!).port);
       // Simulate an asset disappearing between startup and the SPA fallback.
       rmSync(index);
-      const got = await fetch(`http://localhost:${port}/a-missing-deep-link`);
+      const got = await rawGet(port, "/a-missing-deep-link");
       expect(got.status).toBe(500);
-      const text = await got.text();
-      expect(text).toBe("internal error"); // content-free — no path, no stack, no bytes
-      expect(got.headers.get("content-type")).toContain("text/plain");
-      expect(got.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(got.body).toBe("internal error"); // content-free — no path, no stack, no bytes
+      expect(got.headers["content-type"]).toContain("text/plain");
+      expect(got.headers["x-content-type-options"]).toBe("nosniff");
     } finally {
-      r.server?.close();
+      await closeInspector(r.server);
     }
   });
 });
@@ -617,11 +630,11 @@ describe("chronos shrink", () => {
     expect(r.message).toContain("could NOT reproduce");
   });
 
-  it("refuses /etc/passwd with a content-free 'could not read capsule' (B4, exit 2)", async () => {
-    const r = await shrinkCommand("/etc/passwd", fixtureFaulty);
+  it("refuses an outside file with a content-free 'could not read capsule' (B4, exit 2)", async () => {
+    const r = await shrinkCommand(outside, fixtureFaulty);
     expect(r.exitCode).toBe(2);
     expect(r.message).toContain("could not read capsule");
-    expect(r.message).not.toContain("/etc/passwd"); // full path must not leak
+    expect(r.message).not.toContain(root); // full path must not leak
   });
 });
 

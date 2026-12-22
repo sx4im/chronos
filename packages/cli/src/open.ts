@@ -78,7 +78,8 @@ export async function openSnapshot(
   }
 
   const { server, port } = await serveInspector(distDir, capsule);
-  const url = `http://localhost:${port}/?capsule=%2Fcapsule`;
+  // Match the bound address even on systems resolving localhost to ::1 first.
+  const url = `http://127.0.0.1:${port}/?capsule=%2Fcapsule`;
   return {
     exitCode: 0,
     url,

@@ -59,9 +59,11 @@ export function escapesBase(rel: string): boolean {
 
 function isWithinRoots(abs: string, roots: string[], realTarget = canonicalPath(abs)): boolean {
   return roots.some((r) => {
-    const lexOk = !escapesBase(relative(r, abs));
-    const realOk = !escapesBase(relative(canonicalPath(r), realTarget));
-    return lexOk && realOk;
+    // A configured directory may itself be an alias (e.g. /var on macOS).
+    // Accept the original spelling or a canonical path printed by the CLI.
+    const root = canonicalPath(r);
+    const inside = !escapesBase(relative(r, abs)) || !escapesBase(relative(root, abs));
+    return inside && !escapesBase(relative(root, realTarget));
   });
 }
 
@@ -86,18 +88,14 @@ export function resolveCapsulePath(p: string, mode: "read" | "write" = "read"): 
 
 export function resolveScenarioPath(p: string): string {
   const abs = isAbsolute(p) ? p : resolve(process.cwd(), p);
-  if (
-    process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES === "1" ||
-    process.env.CHRONOS_ALLOW_OUTSIDE_SCENARIOS === "1"
-  ) {
-    return abs;
-  }
+  // Permission to inspect a JSON file does not grant permission to import code.
+  if (process.env.CHRONOS_ALLOW_OUTSIDE_SCENARIOS === "1") return abs;
   const roots: string[] = [process.cwd()];
   if (process.env.CHRONOS_DIR) roots.push(resolve(process.env.CHRONOS_DIR));
   if (!isWithinRoots(abs, roots)) {
     throw new CapsulePathRefused(
       `scenario path is outside the allowed directories (cwd, CHRONOS_DIR). ` +
-        `Set CHRONOS_ALLOW_OUTSIDE_CAPSULES=1 to allow it. Refused: ${safeBasename(abs)}`,
+        `Set CHRONOS_ALLOW_OUTSIDE_SCENARIOS=1 only for trusted code. Refused: ${safeBasename(abs)}`,
     );
   }
   return abs;
