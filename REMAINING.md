@@ -1,38 +1,19 @@
-# Chronos Remaining Tasks / Issues
+# Known limits and follow-up work
 
-This document tracks any outstanding bugs, tasks, or issues remaining in the **Chronos** deterministic simulation testing framework.
+The [issue tracker](https://github.com/sx4im/chronos/issues) holds the live backlog. Check the linked code and release notes when evaluating older issues.
 
-## Outstanding Issues
+## Correctness boundaries
 
-- **None.** No failing tests, compilation errors, lint findings, or outstanding `TODO`/`FIXME` comments.
+- Dependency injection is the replay contract. Guards are process-wide. Captured references, direct imports such as `node:crypto`, external I/O and processes can bypass them. The static checker catches common direct calls but cannot analyze all aliases and dependencies. Run guarded simulations serially per process.
+- Return promises from handlers so the scheduler can observe rejections. Detached tasks and synchronous code that never yields remain the application’s responsibility.
+- The trace records selected events and message summaries. Recorded data cannot reconstruct arbitrary application state. Identical summaries can make delivery statistics ambiguous. A send still pending at failure time is not proof of loss.
+- Simulated restarts preserve application objects unless the scenario explicitly changes them. A bounded safety sweep cannot establish eventual convergence.
+- The shrinker has cooperative run, step and time budgets. A smaller reproducer can still have more than one possible reduction.
 
-## Code Quality Status
+## Candidates for future work
 
-- **Unit and Simulation Tests**: 340/340 passing across 30 test files.
-- **TypeScript Typecheck**: Clean (0 compilation errors).
-- **ESLint**: Clean (0 warnings or errors).
-- **Build**: All workspace packages compile (ESM + type declarations). CI gates on `pnpm build` across Node 20 + 22.
-- **File Modularity**: Every source file across all packages is under the 300-line ceiling (`CLAUDE.md`).
+1. Test additional guard and static-analysis coverage without affecting unrelated code in the same process. Preserve a single source of simulated time and randomness.
+2. Expand application recipes and fault models where the [open proposals](GOOD_FIRST_ISSUES.md) identify useful coverage. New faults must leave existing seeds unchanged when disabled.
+3. Profile representative workloads before changing the generator or scheduler. Preserve pure TypeScript, the zero-dependency core and replay compatibility.
 
-## Security Posture
-
-Two full security audits have been completed and all findings are fixed with regression tests. See [`SECURITY.md`](./SECURITY.md) for the threat model.
-
-Closed across audit passes:
-
-| Area | Issue |
-| --- | --- |
-| Core | Strict-mode `setTimeout` guard compiled string handlers via `new Function`; nested `installGuards` calls now maintain a snapshot stack |
-| CLI | Untrusted capsule text reached the terminal unescaped in `trace`, `stats`, `replay`, and `shrink` (ANSI/OSC injection) |
-| CLI | `chronos export` allowed spreadsheet formula injection, Markdown table breakout, or unconfined/symlinked `--output` writes |
-| CLI | `chronos explain` sent Gemini API keys in URL query strings, echoed interactive key input, and missed JSON-quoted keys or 80-char truncated JWTs in `sanitizeSummary` |
-| CLI | `chronos check` followed symlinks on directory walks; `resolveCapsulePath` and `resolveScenarioPath` now canonicalize paths via `realpathSync` to block symlink escapes |
-| Capsules | Added 128 MB pre-read size cap, `__proto__`/`constructor`/`prototype` reviver rejection, exclusive `0600` temp-file writes, and `TraceEvent` union + `"timeout"` validation |
-| Inspector | Hardened `isSameOriginCapsuleUrl` against WHATWG backslash/control-character cross-origin bypasses, bounded partition groups, and clamped virtual-time SVG coordinates to `MAX_RENDERED_SPAN` |
-| Deployment | Added CSP/HSTS/XFO security headers on the hosted Inspector, removed published source maps and `src` directories, and restricted CI `GITHUB_TOKEN` to `contents: read` |
-
-## Known Non-Goals
-
-- `@sx4im/chronos-core` keeps **zero runtime dependencies**. Do not add any.
-- The BigInt PRNG is the known hot path. It stays pure TypeScript until the
-  planned Rust/WASM phase, which will keep pure TS as the default.
+See the [release history](CHANGELOG.md), [development checks](CONTRIBUTING.md) and [security boundaries](SECURITY.md).

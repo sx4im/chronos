@@ -1,5 +1,7 @@
 # 02 — Architecture
 
+> This is an original design document. For current behavior see the [API reference](../docs-site/api/index.md), [CLI guide](../docs-site/guide/cli.md) and [development checks](../CONTRIBUTING.md).
+
 This document explains the *shape* of Chronos and, most importantly, **the determinism model** — the core idea that makes DST possible in Node. If you internalize §2.3, everything else follows.
 
 ---

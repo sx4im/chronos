@@ -3,7 +3,7 @@
 > This file is read by Codex on every session. It is the project's working memory. Keep it accurate as the project evolves.
 
 ## What this project is
-**Chronos** is a **Deterministic Simulation Testing (DST)** framework for **Node.js / TypeScript**. It runs concurrent/distributed systems on a single controlled thread with virtualized time, seeded randomness, and a simulated network, so any bug — including rare races — reproduces **exactly** from a single integer seed. It's the FoundationDB/TigerBeetle technique, does not yet exist for JS/TS. (See `docs/architecture.md` and `docs/technical-spec.md`.)
+**Chronos** is a deterministic simulation testing (DST) framework for Node.js and TypeScript. One thread runs logical nodes with virtual time, seeded randomness and a simulated network. Exact replay requires the same scenario, configuration, input order and compatible code. See `docs/architecture.md` and `docs/technical-spec.md`.
 
 ## THE PRIME DIRECTIVE (never violate)
 **Determinism is the product.** The entire system has exactly **one source of entropy** (the seeded PRNG) and exactly **one source of time** (the virtual clock). In any code that runs inside a simulation, you must **never** use:
@@ -26,6 +26,10 @@ The system-under-test must obtain its clock/random/network from an injected `env
 3. `@sx4im/chronos-vitest` (`simTest`, `expectInvariant`, `replayTest`) + `@sx4im/chronos-cli` (`replay`, `trace`, `sweep`, `shrink`, `open`).
 4. `@sx4im/chronos-inspector` — Vite + React time-travel UI that loads a `Trace` JSON.
 
+## Distribution
+- `packages/chronos` is the only public 0.4 package. It builds `@sx4im/chronos`, including the CLI, Inspector, optional Vitest adapter, replay engine, read-only MCP server and `skills/chronos`. Keep the source workspaces private and retain compatible subpath exports.
+- Verify the actual tarball with `pnpm build && pnpm test:package`. For documentation changes, run `npm ci --prefix docs-site`, `npm --prefix docs-site run typecheck` and `npm --prefix docs-site run build:site`.
+
 ## Tech & conventions
 - TypeScript **strict** (+ `noUncheckedIndexedAccess`), Node **>=20**, ESM-only internally.
 - **pnpm** monorepo; **Vitest** for tests; **tsup** for builds; ESLint + Prettier.
@@ -35,7 +39,7 @@ The system-under-test must obtain its clock/random/network from an injected `env
 - **Single responsibility per file**: keep files modular (<300 lines). Extract distinct concerns (e.g., CLI commands vs. HTTP server, marketing landing UI vs. inspector workspace app, simulator loop vs. chaos engine) into dedicated files.
 
 ## Key data contracts (stabilize these early)
-- **`SimEnv`** interface — what user code depends on (now/random/sleep/setTimeout/net/nodeId).
+- **`SimEnv`** interface — what user code depends on (now/random/uuid/sleep/setTimeout/net/nodeId).
 - **`Trace` / `TraceEvent`** schema — what replay and the Inspector depend on. See `technical-spec.md` §3.8.
 - A **failure capsule** = `{ seed, config }` (minimum to reproduce) + the `Trace` (for humans).
 
@@ -62,7 +66,7 @@ Correctness and determinism first; DX second; performance last (the known hot pa
 - Don't loosen TypeScript strictness to make something compile — fix the types.
 
 ## Pointers
-- Vision/scope: `docs/` (vision-and-prd).
-- Deep design: `docs/technical-spec.md`.
-- Build order & prompts: the build-plan doc.
-- Testing bar: the testing-strategy doc.
+- User guides and API reference in `docs-site/`.
+- Deep design in `docs/architecture.md` and `docs/technical-spec.md`.
+- Current checks in `CONTRIBUTING.md` and `.github/workflows/ci.yml`.
+- Known limitations in `REMAINING.md` and `SECURITY.md`.

@@ -1,5 +1,7 @@
 # 04 — API Design (what users actually type)
 
+> This is an original design document. For current behavior see the [API reference](../docs-site/api/index.md), [CLI guide](../docs-site/guide/cli.md) and [development checks](../CONTRIBUTING.md).
+
 The API is the product's "face." It must make the *right* thing (DI of the simulated environment) the *easy* thing, integrate cleanly with Vitest, and make replay a one-liner. Below is the target surface with realistic examples. Build toward this.
 
 > Design principle: **the same business logic runs in tests and in production.** Only the injected `env` differs (simulated vs. real adapter). If a user has to write two versions of their logic, the API has failed.

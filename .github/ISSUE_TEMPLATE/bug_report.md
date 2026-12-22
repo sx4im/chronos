@@ -1,33 +1,27 @@
 ---
-name: Bug Report
-about: Report a bug, test failure, or unexpected non-deterministic behavior
+name: Bug report
+about: Report a reproducible Chronos bug or an unexpected change in replay
 title: 'fix: '
 labels: bug
 assignees: ''
 ---
 
-### Describe the Bug
-A clear and concise description of what the bug is.
+For security-sensitive issues, use [private reporting](https://github.com/sx4im/chronos/security/advisories/new).
 
-### Failure Capsule (if applicable)
-If this bug was discovered under Chronos simulation, attach the failure capsule JSON (`.chronos/failures/<seed>.json`) or provide:
-- **Seed**: 
-- **Scenario config**:
-- **Invariant violated**: 
+### What happened?
 
-### Reproduction Steps
-Steps to reproduce the behavior:
-1. Run `...`
-2. See error
+Describe the observed behavior and what you expected instead.
 
-### Expected Behavior
-A clear and concise description of what you expected to happen.
+### Reproduction
+
+Share a minimal test or scenario, the exact command and the first failing seed. For a replay mismatch include the original code revision, network factory and configuration.
+
+A capsule is optional. Review node names, message summaries, invariant details and paths before attaching one. Remove credentials, customer data and other private information.
 
 ### Environment
-- **Node.js version**: (e.g. `node -v` >= 20)
-- **Chronos version**: (e.g. `0.3.0`)
-- **Package(s) affected**: (e.g. `@sx4im/chronos-core`, `@sx4im/chronos-net`, `@sx4im/chronos-vitest`, `@sx4im/chronos-cli`, `@sx4im/chronos-inspector`)
-- **OS**: (Linux, macOS, Windows)
 
-### Additional Context
-Add any other context, logs, or stack traces here.
+- Chronos version and entry point
+- Node.js and Vitest versions
+- OS and architecture
+- Browser and viewport for Inspector issues
+- Relevant `CHRONOS_*` settings without private values

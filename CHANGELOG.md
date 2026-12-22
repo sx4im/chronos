@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Distribution
+
+- Install one package, `@sx4im/chronos`, for the simulator, fault network, Vitest adapter, CLI, offline Inspector and agent tools. The standalone engine works without Vitest. See the [migration guide](https://docs-site-chronos.vercel.app/guide/quickstart#upgrading-from-0-3).
+- Keep older package versions and lockfiles to replay historical traces. This release changes delivery ordering, error propagation and the checks performed during intermediate drains.
+
+### Added
+
+- `chronos demo` verifies a retry race at seed 42. Use `--open` to inspect the eight recorded events locally.
+- `chronos diff` shows the first different event. Stats, replay and sweep support `--json`. Sweep supports `--fail-on-violation` for CI.
+- `chronos mcp` serves four local read-only tools over stdio. The [Chronos skill](skills/chronos) guides test writing and replay.
+- The Inspector includes keyboard navigation, dark and light themes, a Mermaid copy action, paginated events and a hosted example.
+- The public `simNetwork` factory enables drops and duplicates. Custom `SimEnv` implementations must include `uuid()`.
+
+### Changed
+
+- Safety invariants and chaos run during `settle()`. Liveness runs on a completed final drain. The engine preserves the first violation, validates scenario inputs and verifies replay against the effective configuration and complete trace.
+- The scheduler observes returned callback promises, reports concurrent errors and counts uncanceled events without scanning the queue. Nested strict guards restore the previous mode.
+- The simulation examples distinguish checks during faults from checks after reliable recovery. CLI statistics avoid repeatedly shifting large message queues.
+
+### Security
+
+- Capsule reads are bounded on an open file descriptor. The CLI checks canonical paths, separates permission to import external scenarios from permission to read external capsules and serves a single validated snapshot.
+- Shrinking has cooperative budgets and preserves unrelated ignore files. Report export protects input files and rejects linked destinations. Credential redaction covers authorization headers.
+
 ### Fixed
 - **Delivery Trace Ordering** (trace-affecting): `BasicNetwork` and `SimNetwork` now append the `deliver` event *before* invoking the receive handler, so a reply sent from a handler follows its cause in `seq` order. Capsules recorded from scenarios whose handlers send replies will no longer replay bit-identically and should be regenerated.
 - **Crashed Node Ran One More Event**: when chaos crashed a node during a step, that step's already-popped event for the node still ran. `Scheduler.cancelNode` now also cancels the in-flight event, and `run()` skips it.
@@ -26,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.3.0] - 2026-09-30
 
 ### Added
-- **Deterministic UUID Generation**: Added `Rng.uuid()` and `SimEnv.uuid()`, generating RFC 4122 v4 UUIDs deterministically from the seeded PRNG.
+- **Deterministic UUID Generation**: Added `Rng.uuid()` for deterministic v4 UUIDs. The published 0.3.0 `SimEnv` interface did not yet include `uuid()`.
 - **Settle Outcome Visibility**: `Simulator.settle()` now returns `Promise<SchedulerRunResult>`, reporting `{ completed: boolean, steps: number }` so scenarios can verify whether the event heap reached quiescence.
 - **Active Network Configuration Seam**: Added `getConfig()` method to `SimNetworkLike`, `BasicNetwork`, and `SimNetwork`, and exposed `config` inside `NetworkContext`.
 

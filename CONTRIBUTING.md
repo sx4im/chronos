@@ -1,130 +1,65 @@
 # Contributing to Chronos
 
-Thanks for your interest in contributing to **Chronos**! As an open-source Deterministic Simulation Testing (DST) framework, community contributions help make concurrent and distributed software in the JavaScript/TypeScript ecosystem rock solid.
+Start with [a small task](GOOD_FIRST_ISSUES.md), the [examples](examples) or a reproducible bug. Read our [code of conduct](CODE_OF_CONDUCT.md). Use the [private reporting process](SECURITY.md) for security issues.
 
----
+## Local setup
 
-## 🌟 Start Here: Good First Issues
+Use Node.js 24 LTS for development and the pnpm version pinned in [package.json](package.json). The docs site has a separate npm lockfile.
 
-If you're looking for an impactful way to get started, check out our curated list of beginner and intermediate tasks:
-
-👉 **[Browse the Good First Issues Catalog](./GOOD_FIRST_ISSUES.md)**
-
-Each issue in the catalog contains:
-- Exact problem statement and motivation
-- Target package and file paths
-- Step-by-step implementation guide
-- Acceptance criteria and verification commands
-
-You can also browse open issues on GitHub tagged with [`good first issue`](https://github.com/sx4im/chronos/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/sx4im/chronos/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
-
----
-
-## ⚖️ The Golden Rule
-
-> **Determinism is the product.** Any change that causes the same seed to produce a different trace is a breaking bug. The core promise of Chronos is: *same seed ⇒ byte-identical run, forever*.
-
-The determinism guard test (`packages/core/test/determinism.test.ts`) must **never fail**. If it fails or flakes, stop all other work and fix it first.
-
-### Safe Simulation Patterns
-
-**Never** introduce real-world time, real-world entropy, or native I/O inside simulation paths. Always use the injected `env`:
-
-| Avoid (Inside Simulations) | Use Injected Interface | Why |
-| :--- | :--- | :--- |
-| `Date.now()`, `new Date()`, `performance.now()`, `process.hrtime()` | `env.now()` | Virtual clock fast-forwards instantly and deterministically. |
-| `Math.random()`, `crypto.randomBytes()`, `crypto.randomUUID()` | `env.random()` | Seeded `xoshiro256**` PRNG ensures reproducible randomness. |
-| Native `setTimeout`, `setInterval`, `setImmediate` | `env.setTimeout()`, `env.sleep()` | Virtual scheduler coordinates all async operations via a deterministic min-heap. |
-| Native `net.Socket`, `fetch`, `WebSocket` | `env.net` | Simulated network injects latency, drops, duplicates, and partitions deterministically. |
-
-The same user business logic runs in production via `RealEnv` with the same `SimEnv` interface.
-
-### Architectural Rules
-- `@sx4im/chronos-core` has **zero external runtime dependencies**. Do not add any.
-- TypeScript is configured in **strict mode** with `noUncheckedIndexedAccess`. Do not loosen type definitions or add `any` casts to make code compile.
-- Single responsibility: Keep source files modular and under 300 lines where practical.
-
----
-
-## ⚡ 2-Minute Local Development Setup
-
-Prerequisites: **Node.js >= 20** and **pnpm >= 9** (`corepack enable && corepack prepare pnpm@latest --activate`).
-
-```bash
-# 1. Clone the repository
+```sh
 git clone https://github.com/sx4im/chronos.git
 cd chronos
-
-# 2. Install workspace dependencies
-pnpm install
-
-# 3. Fast sanity smoke test (~5 seconds)
-pnpm vitest run packages/core/test/determinism.test.ts
-
-# 4. Run the full test suite
-pnpm test
-
-# 5. Full pre-flight verification bar (must pass before opening a PR)
-pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm install --frozen-lockfile
+pnpm exec vitest run packages/core/test/determinism.test.ts
+pnpm typecheck && pnpm lint && pnpm build && pnpm test
 ```
 
-### Useful Development Commands
+Use `pnpm test:watch` for small changes. For focused tests, pass a path such as `pnpm test examples/counter`. Local runs exercise the full example sweeps. CI caps numeric sweeps at 200 seeds and enforces coverage.
 
-- `pnpm test:watch`: Runs Vitest in interactive watch mode for instant feedback during TDD.
-- `pnpm --filter @sx4im/chronos-inspector dev`: Launches the interactive visual Time-Travel Inspector locally at `http://localhost:5173`.
-- `pnpm format`: Formats all files with Prettier.
+## Determinism comes first
 
----
+Every simulation gets one virtual clock and one seeded random stream. A repeated run of the same code, configuration, seed and input must produce the same outcome and ordered events.
 
-## 🛠️ Contribution Workflow
+| In a simulation | Use |
+| --- | --- |
+| Read a timestamp | `env.now()` |
+| Generate a value or identifier | `env.random()` or `env.uuid()` |
+| Wait or schedule | `env.sleep(ms)` or `env.setTimeout(fn, ms)` |
+| Communicate | `env.net` |
 
-1. **Find or open an issue**: Choose an issue from [GOOD_FIRST_ISSUES.md](./GOOD_FIRST_ISSUES.md) or open a new issue describing what you'd like to build.
-2. **Claim the issue**: Leave a short comment so others know you're working on it. Maintainers will confirm and assign you.
-3. **Create a topic branch**:
-   ```bash
-   git checkout -b feat/add-uuid-generator
-   ```
-4. **Implement incrementally**: Write tests first or alongside your implementation.
-5. **Run the pre-flight checks**:
-   ```bash
-   pnpm typecheck && pnpm lint && pnpm test && pnpm build
-   ```
-6. **Commit with Conventional Commits**: Use clean commit messages like `feat(core): add deterministic uuid generator` or `fix(net): handle zero latency edge case`.
-7. **Open a Pull Request**: Provide a concise description of your changes and reference the issue (e.g. `Closes #12`).
+Keep real time, files, sockets, threads and other random sources out of simulated paths. Preserve the single native microtask barrier and the scheduler’s `(time, seq)` ordering. Read [architecture `2.3](docs/architecture.md) before changing async execution. If the determinism guard fails or flakes, fix it first.
 
----
+Keep core free of runtime dependencies. Maintain strict TypeScript and small, focused files. Add a regression test and a minimal, sanitized capsule fixture for bugs that produce a trace. Use [the test strategy](docs/testing-strategy.md) for background.
 
-## 📋 Pull Request Checklist
+## Verify the installable package
 
-Before submitting your PR, ensure:
-- [ ] Determinism guard passes: `pnpm vitest run packages/core/test/determinism.test.ts`
-- [ ] Complete CI verification passes: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`
-- [ ] Tests added or updated for any new functionality
-- [ ] `@sx4im/chronos-core` has zero new runtime dependencies
-- [ ] No native `Date.now()`, `Math.random()`, or unvirtualized timers in simulated code
-- [ ] Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
+```sh
+pnpm build
+pnpm test:package
+```
 
----
+The smoke test packs `packages/chronos`, installs it with npm in a temporary directory and checks the CLI, Inspector assets, MCP handshake and TypeScript declarations. It runs the examples in the README and skill and verifies the quickstart failure and its fix. It needs access to the npm registry.
 
-## 🐛 Found a Bug in Your Own System Using Chronos?
+The workspace keeps the core, network, adapter, CLI and Inspector separate for development. Release the single `@sx4im/chronos` package. The [migration table](https://docs-site-chronos.vercel.app/guide/quickstart#upgrading-from-0-3) maps the old imports.
 
-That's the best kind of issue! When Chronos discovers an invariant violation, it writes a **failure capsule** file (`.chronos/failures/<seed>.json`).
+## Work on the site
 
-You can report it or share the failure reproduction with your team. Include:
-1. The failure seed
-2. The scenario configuration
-3. The violated invariant message
-4. The failure capsule JSON (if shareable)
+```sh
+npm ci --prefix docs-site
+npm --prefix docs-site run typecheck
+npm --prefix docs-site run build:site
+npm --prefix docs-site run preview
+```
 
-Anyone with Chronos can instantly run `chronos replay <seed>.json` and replay the exact race condition.
+Use `npm --prefix docs-site run dev` for live docs edits and `pnpm --filter @sx4im/chronos-inspector dev` for the React Inspector. The combined production build serves the viewer under `/inspector/`. Check the seed 42 demo, a keyboard-only flow, small screens and both themes.
 
----
+## Submit a change
 
-## 💬 Community & Questions
+1. Check open issues and pull requests for related work. Discuss changes to public APIs or trace ordering early.
+2. Work on a branch. Add a test for the behavior you want to change.
+3. Run the checks above for affected packages. Check the same seed twice for changes to simulation behavior.
+4. Use [Conventional Commits](https://www.conventionalcommits.org/). Describe the problem, behavior change, tests and any replay implications in the pull request.
 
-Have questions, ideas, or need guidance?
-- Open a discussion in [GitHub Discussions](https://github.com/sx4im/chronos/discussions)
-- Report issues in [GitHub Issues](https://github.com/sx4im/chronos/issues)
-- Review our [Code of Conduct](./CODE_OF_CONDUCT.md)
+## Report a failure
 
-Thank you for helping make distributed systems testing accessible and reproducible for everyone!
+Include the Chronos and Node.js versions, seed, scenario settings, failed invariant and a small trusted reproduction. Share a capsule only after removing private data. `chronos replay <capsule>` reads a recording. A verified replay also needs the matching scenario and, where applicable, the same network factory. See the [replay guide](https://docs-site-chronos.vercel.app/guide/replay).

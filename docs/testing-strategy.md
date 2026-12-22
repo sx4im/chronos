@@ -1,5 +1,7 @@
 # 07 — Testing Strategy (how to test a testing framework)
 
+> This is an original design document. For current behavior see the [API reference](../docs-site/api/index.md), [CLI guide](../docs-site/guide/cli.md) and [development checks](../CONTRIBUTING.md).
+
 Chronos is a tool for finding bugs, so its own correctness bar is unusually high. The meta-challenge: **a testing framework whose results aren't trustworthy is worse than useless.** This document defines the layers of tests that keep Chronos honest.
 
 ---

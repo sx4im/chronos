@@ -1,5 +1,7 @@
 # 03 — Technical Specification (the core)
 
+> This is an original design document. For current behavior see the [API reference](../docs-site/api/index.md), [CLI guide](../docs-site/guide/cli.md) and [development checks](../CONTRIBUTING.md).
+
 This is the engineering heart of Chronos. It specifies each core component precisely enough to implement, with reference code where it removes ambiguity. Treat the code as *reference*, not gospel — Claude Code will flesh it out — but the algorithms and invariants here are the contract.
 
 > **The prime directive:** the entire system has exactly one source of entropy — the seeded PRNG — and exactly one source of time — the virtual clock. If any component reads `Date.now()`, `Math.random()`, `process.hrtime()`, or real I/O directly, determinism is broken. Audit for this relentlessly.
