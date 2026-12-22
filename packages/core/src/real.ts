@@ -3,7 +3,7 @@
 // logic runs in tests (against an injected simulated env) and in production
 // (against this real env). Only the `env` differs; the code doesn't.
 
-import { randomBytes, randomUUID } from "node:crypto";
+import { nativeRandomBytes, nativeRandomUUID } from "./strictCrypto.js";
 
 import type { SimEnv, SimNet, TimerHandle } from "./env.js";
 
@@ -18,7 +18,7 @@ import type { SimEnv, SimNet, TimerHandle } from "./env.js";
  *  A CSPRNG costs nothing here (nothing in production is replayed) and removes
  *  a whole class of "the AI used Math.random() for a secret" bugs. */
 function secureFloat(): number {
-  const b = randomBytes(8);
+  const b = nativeRandomBytes(8);
   // Top 53 bits, matching Rng.nextFloat's construction: drop the low 11 bits of
   // the 64-bit draw and divide by 2^53.
   const hi = b.readUInt32BE(0); // bits 63..32
@@ -60,7 +60,7 @@ export class RealEnv implements SimEnv {
   }
 
   uuid(): string {
-    return randomUUID();
+    return nativeRandomUUID();
   }
 
   sleep(ms: number): Promise<void> {

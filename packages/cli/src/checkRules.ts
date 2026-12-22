@@ -16,7 +16,7 @@ export const RULES: Rule[] = [
     name: "crypto randomness",
     // Recognize common direct imports, crypto.randomUUID(), and Web Crypto.
     // This is a source scan, so aliases and computed access can evade it.
-    regex: /(?<![\w$.])(?:(?:(?:globalThis|window|self|global)\.)?(?:crypto|webcrypto)\.)?(?:randomUUID|randomBytes|randomInt|randomFill(?:Sync)?|getRandomValues)\s*\(/g,
+    regex: /(?<![\w$.])(?:(?:(?:globalThis|window|self|global)\.)?(?:crypto\.(?:webcrypto\.)?|webcrypto\.))?(?:randomUUID(?:v7)?|randomBytes|randomInt|randomFill(?:Sync)?|getRandomValues)\s*\(/g,
     suggestion: "Use env.uuid() or env.random() for simulated IDs and randomness",
   },
   {

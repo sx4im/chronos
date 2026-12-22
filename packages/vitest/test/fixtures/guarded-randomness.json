@@ -1,0 +1,54 @@
+{
+  "chronosVersion": "0.5.0",
+  "seed": "42",
+  "nodes": ["a"],
+  "config": {
+    "network": {
+      "minLatency": 1,
+      "maxLatency": 50,
+      "dropProb": 0,
+      "dupProb": 0
+    },
+    "chaos": {
+      "partitionProb": 0,
+      "crashProb": 0,
+      "restartProb": 0,
+      "maxPartitionMs": 200,
+      "maxCrashFraction": 0.5
+    }
+  },
+  "maxSteps": 10,
+  "invariant": {
+    "name": "request",
+    "detail": "15780b2e-0c2e-4716-a104-d9866d113a7e/aeecfdc5/184/217/194"
+  },
+  "trace": {
+    "seed": "42",
+    "config": {
+      "network": {
+        "minLatency": 1,
+        "maxLatency": 50,
+        "dropProb": 0,
+        "dupProb": 0
+      },
+      "chaos": {
+        "partitionProb": 0,
+        "crashProb": 0,
+        "restartProb": 0,
+        "maxPartitionMs": 200,
+        "maxCrashFraction": 0.5
+      }
+    },
+    "nodes": ["a"],
+    "events": [
+      {
+        "kind": "invariant-violation",
+        "name": "request",
+        "detail": "15780b2e-0c2e-4716-a104-d9866d113a7e/aeecfdc5/184/217/194",
+        "t": 2,
+        "seq": 0
+      }
+    ],
+    "result": "violation"
+  }
+}

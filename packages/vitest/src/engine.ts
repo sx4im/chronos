@@ -15,10 +15,10 @@ import {
   noopNet,
   type NetworkFactory,
   type Trace,
-  type InstalledGuards,
   type StrictLevel,
   type SimEnv,
 } from "@sx4im/chronos-core";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import type { FailureCapsule, SimTestBody, SimTestOptions, ScenarioOutcome } from "./types.js";
 import { runWithActiveSim } from "./expectInvariant.js";
@@ -125,10 +125,8 @@ export async function executeScenario(
   timedOut?: boolean;
 }> {
   const level = strictLevel();
-  let guards: InstalledGuards | undefined;
-  try {
-    if (level !== "off") guards = installGuards(globalEnv(sim), level);
-    return await runWithActiveSim(sim, async () => {
+  const run = () =>
+    runWithActiveSim(sim, async () => {
       try {
         await body(sim);
       } catch (e) {
@@ -154,9 +152,16 @@ export async function executeScenario(
       if (failure) return { violation: failure, timedOut: false };
       return { timedOut: result.status === "timeout" };
     });
-  } finally {
-    guards?.restore();
-  }
+  if (level === "off") return run();
+  // Keep the guard's async context out of the host calling executeScenario.
+  return AsyncLocalStorage.bind(async () => {
+    const guards = installGuards(globalEnv(sim), level);
+    try {
+      return await run();
+    } finally {
+      guards.restore();
+    }
+  })();
 }
 
 function recordedFailure(sim: Simulator): FailureCapsule["invariant"] | undefined {

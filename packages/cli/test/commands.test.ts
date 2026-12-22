@@ -199,12 +199,14 @@ describe("static check", () => {
         'const rand = randomBytes(8);',
         'crypto.getRandomValues(bytes);',
         'globalThis.crypto.randomUUID();',
+        'crypto.webcrypto.getRandomValues(bytes);',
+        'crypto.randomUUIDv7();',
         'env.uuid();',
         'env.random();',
       ].join("\n"));
       const result = await runCommand("check", [folder]);
       expect(result.code).toBe(1);
-      expect(result.out).toContain("4 potential DST");
+      expect(result.out).toContain("6 potential DST");
       expect(result.out).toContain("env.uuid()");
     }
   });

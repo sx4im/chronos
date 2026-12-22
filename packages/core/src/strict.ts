@@ -23,6 +23,7 @@
 // contract); tests/users opt in.
 
 import type { SimEnv } from "./env.js";
+import { guardCrypto } from "./strictCrypto.js";
 
 export type StrictLevel = "route" | "throw";
 
@@ -86,6 +87,7 @@ export function installGuards(env: SimEnv, level: StrictLevel = "route"): Instal
   };
 
   try {
+    guardCrypto(env, level, patch, frame.undo, thrown);
     // --- entropy: Math.random / performance.now (plain function props) ---
     patch(Math, "random", level === "throw" ? thrown("Math.random") : () => env.random());
     if (typeof performance !== "undefined") {
