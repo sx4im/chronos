@@ -40,11 +40,14 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsup src/index.ts --format esm --clean",
+    "build": "tsup src/index.ts --format esm --clean && node scripts/bundle-inspector.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@sx4im/chronos-core": "workspace:*",
     "@sx4im/chronos-vitest": "workspace:*"
+  },
+  "devDependencies": {
+    "@sx4im/chronos-inspector": "workspace:*"
   }
 }

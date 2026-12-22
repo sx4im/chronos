@@ -52,5 +52,13 @@
   },
   "peerDependencies": {
     "vitest": ">=2"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "vitest": "^4.1.12"
   }
 }
