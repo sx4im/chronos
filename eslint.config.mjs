@@ -42,8 +42,8 @@ export default [
       "**/*.d.ts",
       // docs-site/ is self-contained: NOT a pnpm-workspace member, and the root
       // `pnpm typecheck && pnpm lint && pnpm test && pnpm build` green bar must
-      // never depend on it (per docs-site/package.json). It is built + deployed by
-      // .github/workflows/docs.yml (VitePress), which gates it separately.
+      // never depend on it. CI verifies its npm lockfile, Vue types and site
+      // build separately. Vercel deploys it using docs-site/vercel.json.
       "docs-site/**",
     ],
   },

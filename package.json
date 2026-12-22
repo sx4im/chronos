@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:package": "node scripts/smoke-package.mjs",
     "typecheck": "tsc && pnpm --filter @sx4im/chronos-inspector typecheck",
     "lint": "eslint .",
     "format": "prettier --write ."
@@ -25,7 +26,7 @@
     "@typescript-eslint/eslint-plugin": "^8.77.0",
     "@typescript-eslint/parser": "^8.77.0",
     "@vitest/coverage-v8": "^4.1.12",
-    "eslint": "^9.39.5",
+    "eslint": "^10.17.0",
     "prettier": "^3.9.6",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",

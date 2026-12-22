@@ -2,48 +2,54 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "codex/**"]
   pull_request:
     branches: [main]
 
-# CI only reads the repository. Without this, the workflow's GITHUB_TOKEN
-# inherits the repo-wide default, which on many repos is write-all — meaning a
-# compromised dependency running during `pnpm install` or a test could push
-# commits or publish releases.
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        node-version: [20, 22]
+        os: [ubuntu-latest]
+        node: [20, 22, 24, 26]
+        include:
+          - os: macos-latest
+            node: 24
+          - os: windows-latest
+            node: 24
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: ${{ matrix.node-version }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
           cache: pnpm
-
       - run: pnpm install --frozen-lockfile
-
+      - name: Determinism guard
+        run: pnpm exec vitest run packages/core/test/determinism.test.ts
       - run: pnpm typecheck
-
       - run: pnpm lint
-
-      # Build gates ship-ability: a broken dist must never reach main — the
-      # published artifact is the build output, not the sources tsc checks.
-      # Also guarantees fresh .d.ts for downstream packages' tsc paths.
       - run: pnpm build
-
-      # Cap the example seed sweeps so CI stays fast; local runs stay at full
-      # strength (the cap only applies when CHRONOS_MAX_SEEDS is set).
-      # Coverage mode enforces the configured thresholds (vitest.config.ts).
-      - run: pnpm run test:coverage
+      - name: Tests and coverage
+        run: pnpm run test:coverage
         env:
           CHRONOS_MAX_SEEDS: "200"
+      - name: Install and test the package in a clean project
+        if: matrix.node == 24
+        run: pnpm test:package
+      - name: Build docs and embedded Inspector
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        working-directory: docs-site
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build:site
