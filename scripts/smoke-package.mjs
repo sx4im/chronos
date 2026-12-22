@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -18,7 +19,9 @@ import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const root = join(repo, "packages/chronos");
-const dir = mkdtempSync(join(tmpdir(), "chronos-consumer-"));
+// Vite resolves real module paths. Keep cwd and the test runner on the same
+// spelling even when %TEMP% is a Windows short name or /var is an alias.
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "chronos-consumer-")));
 const pkg = join(dir, "node_modules/@sx4im/chronos");
 const node = process.execPath;
 const env = { ...process.env, NO_COLOR: "1" };
@@ -51,7 +54,7 @@ function run(command, args, expected = 0, cwd = dir) {
     expected,
     [command, ...args, result.stdout, result.stderr].join("\n"),
   );
-  return result.stdout;
+  return expected === 0 ? result.stdout : result.stdout + result.stderr;
 }
 const cli = (args, status = 0) => run(node, [cliPath, ...args], status);
 const npm = (...specs) =>
@@ -255,7 +258,8 @@ function checkExamples() {
     run(node, ["node_modules/vitest/vitest.mjs", "run", ...args], exit);
   env.CHRONOS_STRICT = "throw";
   tsc();
-  vitest(["retry.test.ts"], 1);
+  const failure = vitest(["retry.test.ts"], 1);
+  assert.match(failure, /seed 42 violated "one order per request"/, failure);
   assert.deepEqual(
     JSON.parse(read(local(".chronos/failures/42.json"))),
     JSON.parse(read(fixture("retry-42.json"))),
