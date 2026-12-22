@@ -164,6 +164,37 @@ a {
 .vp-doc .header-anchor {
   font-family: var(--vp-font-family-base);
 }
+
+.VPDocFooter .pager-link {
+  padding: 14px 18px 16px;
+}
+.VPDocFooter .pager-link .desc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 13px;
+}
+.VPDocFooter .pager-link.next .desc {
+  justify-content: flex-end;
+}
+.VPDocFooter .pager-link .title {
+  font-size: 15px;
+  font-weight: 550;
+}
+.VPDocFooter .desc [class^="vpi-arrow-"] {
+  font-size: 16px;
+  transition: translate 150ms var(--press);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .VPDocFooter .pager-link:is(:hover, :focus-visible) .vpi-arrow-left {
+    translate: -3px;
+  }
+  .VPDocFooter .pager-link:is(:hover, :focus-visible) .vpi-arrow-right {
+    translate: 3px;
+  }
+}
+
 .VPFooter {
   border-top: 1px solid var(--vp-c-divider);
 }

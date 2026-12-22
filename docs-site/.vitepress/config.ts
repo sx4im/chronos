@@ -171,6 +171,10 @@ export default defineConfig({
       },
     ],
     socialLinks: [{ icon: "github", link: REPO }],
+    docFooter: {
+      prev: '<span class="vpi-arrow-left" aria-hidden="true"></span>Previous page',
+      next: 'Next page<span class="vpi-arrow-right" aria-hidden="true"></span>',
+    },
     footer: {
       message:
         'Released under the <a href="' +

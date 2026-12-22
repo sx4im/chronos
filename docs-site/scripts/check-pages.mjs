@@ -63,6 +63,15 @@ for (const url of urls) {
   );
 }
 
+// The arrows are decorative. Keep both direction labels in the initial HTML.
+const network = await read("concepts/network.html");
+assert.ok(
+  network.includes('<span class="vpi-arrow-left" aria-hidden="true"></span>Previous page'),
+);
+assert.ok(
+  network.includes('Next page<span class="vpi-arrow-right" aria-hidden="true"></span>'),
+);
+
 // The standalone Inspector is built after the guide. Check its links and
 // both downloadable scenarios against the completed site.
 for (const [page, scenario, seed] of [
