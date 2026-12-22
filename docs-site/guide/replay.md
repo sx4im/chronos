@@ -17,7 +17,7 @@ npx chronos replay retry-42.json retry.mjs --json
 npx chronos open retry-42.json
 ```
 
-The first command reads a summary. The second runs the supplied code and should return `attempted: true` and `reproduced: true`. The last starts the Inspector locally. You can also <a href="/inspector/?capsule=/retry-42.json" target="_self">open this recording in your browser</a>.
+The first command reads a summary. The second runs the supplied code and should return `attempted: true` and `reproduced: true`. The last starts the Inspector locally. You can also <a href="/inspector/?capsule=/retry-42.json">open this recording in your browser</a>.
 
 ## Capsule structure
 

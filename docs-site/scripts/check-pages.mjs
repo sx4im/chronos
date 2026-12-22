@@ -41,7 +41,7 @@ for (const url of urls) {
   );
   descriptions.add(description);
 
-  if (pathname === "/inspector/") continue;
+  assert.ok(html.includes('rel="icon" href="/logo.svg"'), file + " favicon");
   const switches = html.match(/<button [^>]*VPSwitchAppearance[^>]*>/g) ?? [];
   assert.ok(switches.length, file + " theme switch");
   for (const tag of switches) {
@@ -72,8 +72,13 @@ assert.ok(
   network.includes('Next page<span class="vpi-arrow-right" aria-hidden="true"></span>'),
 );
 
-// The standalone Inspector is built after the guide. Check its links and
-// both downloadable scenarios against the completed site.
+// Keep the offline CLI viewer's favicon aligned with the hosted Inspector.
+assert.equal(
+  await readFile(new URL("../../packages/inspector/public/logo.svg", import.meta.url), "utf8"),
+  await read("logo.svg"),
+);
+
+// Check the Inspector links and both downloadable scenarios.
 for (const [page, scenario, seed] of [
   ["guide/replay", "retry", "42"],
   ["concepts/network", "partition", "19"],

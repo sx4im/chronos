@@ -86,7 +86,8 @@ a {
   text-underline-offset: 0.22em;
 }
 
-.VPNavBar.home .container {
+.VPNavBar.home .container,
+.inspector-page .VPNavBar .container {
   max-width: 1100px;
 }
 .VPNavBarTitle .title {

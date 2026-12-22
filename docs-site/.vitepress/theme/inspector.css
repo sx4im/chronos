@@ -1,0 +1,13 @@
+@import "../../../packages/inspector/src/styles.css";
+
+.landing-page {
+  min-height: 0;
+  padding: 0 0 40px;
+}
+.intro h1 {
+  font: var(--inspector-title);
+  letter-spacing: -0.04em;
+}
+.workspace {
+  scroll-margin-top: calc(var(--vp-nav-height) + 16px);
+}

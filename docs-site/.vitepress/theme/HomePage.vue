@@ -16,9 +16,7 @@ import "./home.css";
           <a class="start" href="/guide/quickstart"
             >Quickstart <span class="vpi-arrow-right" aria-hidden="true"></span
           ></a>
-          <a href="/inspector/?capsule=/retry-42.json" target="_self"
-            >Open Inspector</a
-          >
+          <a href="/inspector/?capsule=/retry-42.json">Open Inspector</a>
         </div>
       </div>
       <RetryTrace />

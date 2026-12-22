@@ -7,7 +7,7 @@ description: Install Chronos, reproduce a duplicate request at seed 42, inspect 
 
 A client gives the store 15 ms to confirm an order. If the receipt is late, the client tries again. Can that create two orders?
 
-<a href="/inspector/?capsule=/retry-42.json" target="_self">Open the recorded failure in the Inspector</a> to explore it without installing anything. Choose **Sequence** to see the retry cross the receipt.
+<a href="/inspector/?capsule=/retry-42.json">Open the recorded failure in the Inspector</a> to explore it without installing anything. Choose **Sequence** to see the retry cross the receipt.
 
 ## Install
 

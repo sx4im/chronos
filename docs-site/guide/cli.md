@@ -19,7 +19,7 @@ npx chronos open .chronos/failures/42.json
 
 The demo reproduces a duplicate order and verifies its own replay. The Inspector is bundled. Open the printed address and press Ctrl+C to stop the loopback server. Select **Timeline**, **Sequence** or **Metrics**. Press **?** to see keyboard shortcuts or **V** to jump to a violation.
 
-You can <a href="/inspector/" target="_self">try the hosted Inspector</a> with a counter example. A file picked in the browser stays in that browser. The viewer accepts files up to 128 MiB and limits the displayed events in very large traces. Use CLI tools to analyze the full accepted recording.
+You can <a href="/inspector/">try the hosted Inspector</a> with a counter example. A file picked in the browser stays in that browser. The viewer accepts files up to 128 MiB and limits the displayed events in very large traces. Use CLI tools to analyze the full accepted recording.
 
 ## Sweep
 

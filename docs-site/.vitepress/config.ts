@@ -15,12 +15,7 @@ export default defineConfig({
   markdown: {
     theme: { light: "github-light-high-contrast", dark: "github-dark" },
   },
-  sitemap: {
-    hostname: SITE,
-    transformItems(items) {
-      return [...items, { url: "inspector/" }];
-    },
-  },
+  sitemap: { hostname: SITE },
   head: [
     [
       "meta",
@@ -86,7 +81,12 @@ export default defineConfig({
       ]);
     const metadata = {
       "@context": "https://schema.org",
-      "@type": path ? "TechArticle" : "SoftwareSourceCode",
+      "@type":
+        path === "inspector/"
+          ? "WebApplication"
+          : path
+            ? "TechArticle"
+            : "SoftwareSourceCode",
       name: path ? pageData.title : "Chronos",
       description: summary,
       url,
@@ -141,7 +141,7 @@ export default defineConfig({
       },
       { text: "API", link: "/api/", activeMatch: "/api/" },
       { text: "Examples", link: "/examples", activeMatch: "/examples" },
-      { text: "Inspector", link: "/inspector/", target: "_self" },
+      { text: "Inspector", link: "/inspector/" },
     ],
     sidebar: [
       {
