@@ -1,0 +1,37 @@
+{
+  "chronosVersion": "0.3.0",
+  "seed": "9",
+  "nodes": ["a", "b"],
+  "config": {
+    "network": { "minLatency": 2, "maxLatency": 2, "dropProb": 0, "dupProb": 0 },
+    "chaos": {
+      "partitionProb": 0,
+      "crashProb": 0,
+      "restartProb": 0,
+      "maxPartitionMs": 200,
+      "maxCrashFraction": 0.5
+    }
+  },
+  "maxSteps": 10,
+  "invariant": { "name": "receiver ready", "detail": "delayed rejection" },
+  "trace": {
+    "seed": "9",
+    "nodes": ["a", "b"],
+    "config": {
+      "network": { "minLatency": 2, "maxLatency": 2, "dropProb": 0, "dupProb": 0 },
+      "chaos": {
+        "partitionProb": 0,
+        "crashProb": 0,
+        "restartProb": 0,
+        "maxPartitionMs": 200,
+        "maxCrashFraction": 0.5
+      }
+    },
+    "events": [
+      { "kind": "send", "from": "a", "to": "b", "summary": "\"ping\"", "t": 0, "seq": 0 },
+      { "kind": "deliver", "from": "a", "to": "b", "summary": "\"ping\"", "t": 2, "seq": 1 },
+      { "kind": "invariant-violation", "name": "receiver ready", "detail": "delayed rejection", "t": 5, "seq": 2 }
+    ],
+    "result": "violation"
+  }
+}

@@ -8,6 +8,7 @@
 
 export {
   SimNetwork,
+  simNetwork,
   PartitionManager,
   DEFAULT_NETWORK,
   type Message,

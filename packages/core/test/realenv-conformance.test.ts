@@ -15,6 +15,7 @@ import { describe, it, expect } from "vitest";
 import { Simulator } from "../src/simulator.js";
 import { RealEnv, type RealTransport } from "../src/real.js";
 import type { SimEnv } from "../src/env.js";
+import { Rng } from "../src/random.js";
 
 type Log = string[];
 
@@ -124,6 +125,7 @@ describe("RealEnv conformance — same system, same observable order", () => {
       "nodeId",
       "now",
       "random",
+      "uuid",
       "sleep",
       "setTimeout",
       "net",
@@ -134,11 +136,27 @@ describe("RealEnv conformance — same system, same observable order", () => {
     expect(typeof simEnv.now()).toBe("number");
     expect(typeof realEnv.now()).toBe("number");
 
+    const uuidV4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+    expect(simEnv.uuid()).toMatch(uuidV4);
+    expect(realEnv.uuid()).toMatch(uuidV4);
+
     // random() stays in [0, 1) on the production adapter too.
     for (let i = 0; i < 64; i++) {
       const r = realEnv.random();
       expect(r).toBeGreaterThanOrEqual(0);
       expect(r).toBeLessThan(1);
+    }
+  });
+
+  it("shares the simulation's seeded stream across UUIDs, random draws and nodes", () => {
+    const reference = new Rng(73);
+    const expected = [reference.uuid(), reference.nextFloat(), reference.uuid()];
+    for (let replay = 0; replay < 2; replay++) {
+      const sim = new Simulator({ seed: 73, nodes: 2 });
+      const a = sim.nodes[0]!.env;
+      const b = sim.nodes[1]!.env;
+      expect([a.uuid(), b.random(), b.uuid()]).toEqual(expected);
+      expect(sim.rng.getState()).toEqual(reference.getState());
     }
   });
 

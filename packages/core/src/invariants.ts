@@ -16,7 +16,7 @@ export interface WorldView {
 export interface Invariant {
   readonly name: string;
   readonly kind?: "safety" | "liveness"; // default "safety"
-  /** Return false (or throw) to signal a violation. */
+  /** Synchronous only. Return false (or throw) to signal a violation. */
   check(world: WorldView): boolean | void;
 }
 
@@ -35,9 +35,16 @@ export class InvariantViolated extends Error {
 
 /** Run a single invariant against a world view; throw InvariantViolated on failure. */
 export function checkInvariant(inv: Invariant, world: WorldView): void {
-  let ok: boolean | void;
+  let ok: unknown;
   try {
     ok = inv.check(world);
+    // JavaScript callers can bypass the synchronous TypeScript contract.
+    // Observe a rejection without waiting for a future simulated event.
+    if (ok !== null && (typeof ok === "object" || typeof ok === "function") &&
+        typeof (ok as PromiseLike<unknown>).then === "function") {
+      void Promise.resolve(ok).catch(() => undefined);
+      throw new Error(`Invariant "${inv.name}" must be synchronous (returned a Promise)`);
+    }
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
     throw new InvariantViolated(inv.name, `threw: ${detail}`);

@@ -13,7 +13,7 @@ import type { Scheduler, ScheduleMeta } from "@sx4im/chronos-core";
 import type { VirtualClock } from "@sx4im/chronos-core";
 import type { Rng } from "@sx4im/chronos-core";
 import { TraceLogger, PartitionManager, DEFAULT_NETWORK, sampleLatency } from "@sx4im/chronos-core";
-import type { Message, NetworkConfig, DeliverFn } from "@sx4im/chronos-core";
+import type { Message, NetworkConfig, DeliverFn, NetworkFactory } from "@sx4im/chronos-core";
 
 // Re-export so consumers can import the full net surface from "@sx4im/chronos-net".
 export { PartitionManager, DEFAULT_NETWORK, sampleLatency };
@@ -31,6 +31,10 @@ export interface SimNetworkOptions {
   /** Nodes whose inbox is currently "down" (crashed); messages to them are swallowed. */
   isDown?: (nodeId: string) => boolean;
 }
+
+/** Use as `netFactory: simNetwork` to apply the simulator's network config. */
+export const simNetwork: NetworkFactory = (ctx) =>
+  new SimNetwork({ ...ctx, config: ctx.config ?? DEFAULT_NETWORK });
 
 export class SimNetwork {
   constructor(private o: SimNetworkOptions) {}
@@ -68,7 +72,7 @@ export class SimNetwork {
       this.o.config.minLatency,
       this.o.config.maxLatency
     );
-    const deliver = () => {
+    const deliver = (copy: unknown) => () => {
       // Re-check at delivery time: a node may have crashed after the send.
       if (this.o.isDown?.(to)) return;
       const now = this.o.clock.now();
@@ -83,10 +87,10 @@ export class SimNetwork {
       }
       // Trace before the handler runs: anything it sends must follow its cause.
       this.o.trace.append(now, { kind: "deliver", from, to, summary });
-      this.o.deliver({ from, to, payload: clonedPayload });
+      return this.o.deliver({ from, to, payload: copy });
     };
     const meta: ScheduleMeta = { kind: "deliver", nodeId: to, from, to, summary };
-    this.o.scheduler.schedule(t + latency, deliver, meta);
+    this.o.scheduler.schedule(t + latency, deliver(clonedPayload), meta);
 
     // Random duplicate: an independent second delivery at a fresh latency.
     if (this.o.rng.chance(this.o.config.dupProb)) {
@@ -96,23 +100,7 @@ export class SimNetwork {
         this.o.config.maxLatency
       );
       // Create a separate clone for the duplicate delivery, preventing reference sharing between deliveries.
-      const dupClonedPayload = payload !== undefined ? structuredClone(payload) : undefined;
-      const deliverDup = () => {
-        if (this.o.isDown?.(to)) return;
-        const now = this.o.clock.now();
-        if (this.o.partitions.isBlocked(from, to, now)) {
-          this.o.trace.append(now, {
-            kind: "deliver",
-            from,
-            to,
-            summary: `dropped by partition ${summary}`,
-          });
-          return;
-        }
-        this.o.trace.append(now, { kind: "deliver", from, to, summary });
-        this.o.deliver({ from, to, payload: dupClonedPayload });
-      };
-      this.o.scheduler.schedule(t + extra, deliverDup, meta);
+      this.o.scheduler.schedule(t + extra, deliver(structuredClone(clonedPayload)), meta);
     }
   }
 }

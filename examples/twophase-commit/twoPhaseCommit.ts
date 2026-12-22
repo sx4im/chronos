@@ -75,14 +75,14 @@ export class TwoPhaseCoordinator {
       this.env.net.send(p, decisionMsg);
     }
 
-    // Periodic retry of decision to handle packet drops
+    // Bound decision retries so the harness can distinguish a drained
+    // workload from a test that merely exhausted its step budget.
+    let remaining = 3;
     const retry = () => {
-      if (this.decision !== "NONE") {
-        for (const p of this.participants) {
-          this.env.net.send(p, decisionMsg);
-        }
-        this.env.setTimeout(retry, 50);
+      for (const p of this.participants) {
+        this.env.net.send(p, decisionMsg);
       }
+      if (--remaining > 0) this.env.setTimeout(retry, 50);
     };
     this.env.setTimeout(retry, 50);
   }

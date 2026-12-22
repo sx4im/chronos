@@ -8,10 +8,10 @@
 //
 // Two levels:
 //   "route"  — Date.now / Math.random / performance.now / process.hrtime / the
-//              Date constructor and setTimeout are redirected to the injected
+//              Date constructor, setTimeout and setImmediate are redirected to the injected
 //              env; the program keeps running but deterministically.
 //   "throw"  — entropy reads (Date.now, Math.random, performance.now,
-//              new Date(), process.hrtime) throw a helpful error; setTimeout
+//              new Date(), process.hrtime) and setImmediate throw; setTimeout
 //              still routes (a forgotten timer is recoverable, entropy is not).
 // setInterval always throws in both levels: env has no recurring primitive, so
 // a real setInterval would be a genuine entropy/time leak. Use env.setTimeout
@@ -42,85 +42,54 @@ export class StrictModeViolation extends Error {
   }
 }
 
-interface SavedGlobals {
-  date: DateConstructor;
-  mathRandom: typeof Math.random;
-  perfNow: (() => number) | undefined;
-  hrtime: (() => [number, number]) | undefined;
-  setTimeout: typeof globalThis.setTimeout;
-  clearTimeout: typeof globalThis.clearTimeout;
-  clearInterval: typeof globalThis.clearInterval;
-  setInterval: typeof globalThis.setInterval;
-}
-
 /** Structural shape of `process.hrtime` (kept dependency-free of @types/node). */
 interface HrtimeFn {
   (origin?: [number, number]): [number, number];
   bigint: () => bigint;
 }
 
-// Stack of saved global snapshots for nested installGuards calls.
-const savedStack: SavedGlobals[] = [];
+interface GuardFrame {
+  date: DateConstructor;
+  undo: (() => void)[];
+  released: boolean;
+}
+
+const savedStack: GuardFrame[] = [];
 
 type GuardedDateCtor = DateConstructor & { (this: unknown, ...args: unknown[]): Date | string };
 
 export function installGuards(env: SimEnv, level: StrictLevel = "route"): InstalledGuards {
-  const proc = globalThis as {
-    process?: { hrtime?: HrtimeFn };
-  };
-  const snapshot: SavedGlobals = {
-    date: Date,
-    mathRandom: Math.random,
-    perfNow:
-      typeof performance !== "undefined" ? (performance.now.bind(performance) as () => number) : undefined,
-    hrtime: proc.process?.hrtime as (() => [number, number]) | undefined,
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-    clearInterval: globalThis.clearInterval,
-    setInterval: globalThis.setInterval,
-  };
-  const rootDate = savedStack[0]?.date ?? snapshot.date;
-  savedStack.push(snapshot);
+  const rootDate = savedStack[0]?.date ?? Date;
+  const frame: GuardFrame = { date: rootDate, undo: [], released: false };
+  const { clearTimeout, clearInterval, clearImmediate } = globalThis;
+  savedStack.push(frame);
 
-  let restored = false;
+  // Restore the original descriptor, including inheritance (performance.now).
+  // This also rolls back a partial installation without invoking a failed setter.
+  const patch = (target: object, key: string, value: unknown): void => {
+    const original = Object.getOwnPropertyDescriptor(target, key);
+    frame.undo.push(() => {
+      if (original) Object.defineProperty(target, key, original);
+      else Reflect.deleteProperty(target, key);
+    });
+    if (!Reflect.set(target, key, value)) throw new TypeError(`Cannot patch ${key}`);
+  };
   const restore = (): void => {
-    if (restored) return;
-    restored = true;
-    const idx = savedStack.lastIndexOf(snapshot);
-    if (idx !== -1) savedStack.splice(idx, 1);
-    if (idx === savedStack.length) {
-      (globalThis as unknown as { Date: DateConstructor }).Date = snapshot.date;
-      Math.random = snapshot.mathRandom;
-      if (typeof performance !== "undefined" && snapshot.perfNow) {
-        performance.now = snapshot.perfNow;
-      }
-      if (snapshot.hrtime !== undefined) {
-        const p = globalThis as unknown as {
-          process?: { hrtime?: HrtimeFn };
-        };
-        if (p.process) {
-          p.process.hrtime = snapshot.hrtime as HrtimeFn;
-        }
-      }
-      globalThis.setTimeout = snapshot.setTimeout;
-      globalThis.clearTimeout = snapshot.clearTimeout;
-      globalThis.clearInterval = snapshot.clearInterval;
-      globalThis.setInterval = snapshot.setInterval;
+    if (frame.released) return;
+    frame.released = true;
+    // An outer scope may end before a nested scope. Unwind only the released
+    // suffix, so no later restore can accidentally resurrect a finished scope.
+    while (savedStack.at(-1)?.released) {
+      const { undo } = savedStack.pop()!;
+      for (let i = undo.length - 1; i >= 0; i--) undo[i]!();
     }
   };
 
   try {
     // --- entropy: Math.random / performance.now (plain function props) ---
-    if (level === "throw") {
-      Math.random = thrown("Math.random") as unknown as typeof Math.random;
-      if (typeof performance !== "undefined") {
-        performance.now = thrown("performance.now") as unknown as () => number;
-      }
-    } else {
-      Math.random = (() => env.random()) as unknown as typeof Math.random;
-      if (typeof performance !== "undefined") {
-        performance.now = (() => env.now()) as unknown as () => number;
-      }
+    patch(Math, "random", level === "throw" ? thrown("Math.random") : () => env.random());
+    if (typeof performance !== "undefined") {
+      patch(performance, "now", level === "throw" ? thrown("performance.now") : () => env.now());
     }
 
     // --- entropy: process.hrtime — monotonic high-res wall clock, same bug
@@ -136,16 +105,16 @@ export function installGuards(env: SimEnv, level: StrictLevel = "route"): Instal
         throwing.bigint = thrown(
           "process.hrtime.bigint",
         ) as unknown as () => bigint;
-        proc.process.hrtime = throwing;
+        patch(proc.process, "hrtime", throwing);
       } else {
-        proc.process.hrtime = makeRoutedHrtime(() => env.now());
+        patch(proc.process, "hrtime", makeRoutedHrtime(() => env.now()));
       }
     }
 
     // --- the Date constructor: routes/throws for no-arg (wall-clock) reads;
     //     arg-ful construction always dispatches to the real ctor unchanged. ---
     const GuardedDate = makeGuardedDate(rootDate, level, () => env.now());
-    (globalThis as unknown as { Date: DateConstructor }).Date = GuardedDate as DateConstructor;
+    patch(globalThis, "Date", GuardedDate);
 
     // --- setTimeout & clearTimeout: route to env in BOTH levels (a forgotten timer is
     //     recoverable; forcing it onto the sim keeps the run deterministic). ---
@@ -155,33 +124,42 @@ export function installGuards(env: SimEnv, level: StrictLevel = "route"): Instal
     // reaches a forgotten global timer — a message payload from a simulated
     // peer, a field of an untrusted capsule — into executed code, adding an
     // eval sink to the harness that the runtime it emulates does not even have.
-    globalThis.setTimeout = ((handler: ((...args: unknown[]) => void) | string, ms = 0, ...args: unknown[]) => {
+    const schedule = (handler: unknown, ms = 0, ...args: unknown[]) => {
       if (typeof handler !== "function") {
         throw new TypeError(
           `The "callback" argument must be of type function. Received type ${typeof handler}. ` +
             `Chronos strict mode does not compile string timer handlers (neither does Node).`,
         );
       }
-      const handle = env.setTimeout(() => handler(...args), ms);
-      return handle as unknown as ReturnType<typeof globalThis.setTimeout>;
-    }) as unknown as typeof globalThis.setTimeout;
+      return env.setTimeout(() => handler(...args), ms);
+    };
+    patch(globalThis, "setTimeout", schedule);
 
     // A handle that is not a sim timer was created by the real runtime before
     // the guards went in; it must still be clearable, or it fires after the run.
     const isSimHandle = (id: unknown): id is { cancel: () => void } =>
       !!id && typeof id === "object" && typeof (id as { cancel?: unknown }).cancel === "function";
 
-    globalThis.clearTimeout = ((id: unknown) => {
+    patch(globalThis, "clearTimeout", (id: unknown) => {
       if (isSimHandle(id)) id.cancel();
-      else snapshot.clearTimeout(id as Parameters<typeof globalThis.clearTimeout>[0]);
-    }) as typeof globalThis.clearTimeout;
-    globalThis.clearInterval = ((id: unknown) => {
+      else clearTimeout(id as Parameters<typeof clearTimeout>[0]);
+    });
+    patch(globalThis, "clearInterval", (id: unknown) => {
       if (isSimHandle(id)) id.cancel();
-      else snapshot.clearInterval(id as Parameters<typeof globalThis.clearInterval>[0]);
-    }) as typeof globalThis.clearInterval;
+      else clearInterval(id as Parameters<typeof clearInterval>[0]);
+    });
+
+    if (typeof globalThis.setImmediate === "function") {
+      patch(globalThis, "setImmediate", level === "throw" ? thrown("setImmediate") :
+        (handler: unknown, ...args: unknown[]) => schedule(handler, 0, ...args));
+      patch(globalThis, "clearImmediate", (id: unknown) => {
+        if (isSimHandle(id)) id.cancel();
+        else clearImmediate(id as Parameters<typeof clearImmediate>[0]);
+      });
+    }
 
     // --- setInterval: env has no recurring primitive → always throw. ---
-    globalThis.setInterval = thrown("setInterval") as unknown as typeof globalThis.setInterval;
+    patch(globalThis, "setInterval", thrown("setInterval"));
   } catch (err) {
     restore();
     throw err;

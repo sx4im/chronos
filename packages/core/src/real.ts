@@ -3,7 +3,7 @@
 // logic runs in tests (against an injected simulated env) and in production
 // (against this real env). Only the `env` differs; the code doesn't.
 
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import type { SimEnv, SimNet, TimerHandle } from "./env.js";
 
@@ -57,6 +57,10 @@ export class RealEnv implements SimEnv {
 
   random(): number {
     return secureFloat();
+  }
+
+  uuid(): string {
+    return randomUUID();
   }
 
   sleep(ms: number): Promise<void> {

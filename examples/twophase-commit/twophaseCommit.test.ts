@@ -49,6 +49,7 @@ describe("twophase-commit — Atomicity under Chronos", () => {
         twoPhaseSafetyBody,
       );
       expect(out.violated).toBe(false);
+      expect(out.timedOut).not.toBe(true);
       expect(out.capsulePath).toBeUndefined();
     },
   );
@@ -64,12 +65,29 @@ describe("twophase-commit — Atomicity under Chronos", () => {
 
     const runOnce = async (seed: bigint) => {
       const sim = buildSimulator(opts, seed);
-      await executeScenario(sim, twoPhaseSafetyBody);
+      expect(await executeScenario(sim, twoPhaseSafetyBody)).toEqual({ timedOut: false });
       return sim.trace.events;
     };
 
     const a = await runOnce(77n);
     const b = await runOnce(77n);
     expect(b).toEqual(a);
+  });
+
+  it("covers both unanimous commits and abort votes without hitting the step cap", async () => {
+    const decisions = new Set<string>();
+    for (let seed = 0n; seed < 8n; seed++) {
+      const sim = buildSimulator({
+        seeds: 1, nodes: 3, network: { minLatency: 1, maxLatency: 1 },
+        maxSteps: TWO_PHASE_MAX_STEPS,
+      }, seed);
+      expect(await executeScenario(sim, twoPhaseSafetyBody)).toEqual({ timedOut: false });
+      for (const event of sim.trace.events) {
+        if (event.kind !== "deliver") continue;
+        if (event.summary.includes("GLOBAL_COMMIT")) decisions.add("commit");
+        if (event.summary.includes("GLOBAL_ABORT")) decisions.add("abort");
+      }
+    }
+    expect(decisions).toEqual(new Set(["commit", "abort"]));
   });
 });

@@ -146,6 +146,31 @@ describe("Scheduler", () => {
     expect(log).toEqual(["b1"]); // a's events were canceled
   });
 
+  it("counts only live queued events across cancellation, reactivation, and partial runs", async () => {
+    const { scheduler } = makeScheduler();
+    const order: number[] = [];
+    const first = scheduler.schedule(1, () => order.push(1), { nodeId: "a" });
+    const last = scheduler.schedule(1, () => order.push(2), { nodeId: "b" });
+    Reflect.set(first, "canceled", undefined); // clearing an unset optional flag in JavaScript
+    expect(scheduler.pendingCount()).toBe(2);
+    first.canceled = true;
+    scheduler.cancelNode("a");
+    expect(scheduler.pendingCount()).toBe(1);
+    expect(scheduler.hasPending()).toBe(true);
+    first.canceled = false;
+    expect(scheduler.pendingCount()).toBe(2);
+    await scheduler.run({ maxSteps: 1 });
+    expect(order).toEqual([1]);
+    first.canceled = true; // a stale handle must not subtract from the live queue
+    expect(scheduler.pendingCount()).toBe(1);
+    last.canceled = true;
+    expect(scheduler.hasPending()).toBe(false);
+    await scheduler.run();
+    last.canceled = false;
+    expect(scheduler.pendingCount()).toBe(0);
+    expect(order).toEqual([1]);
+  });
+
   it("drainMicrotasks flushes pending microtasks", async () => {
     let ran = false;
     Promise.resolve().then(() => {

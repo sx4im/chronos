@@ -179,6 +179,14 @@ describe("Simulator", () => {
     });
     const r = await sim.run();
     expect((r.trace.config as { network: unknown }).network).toEqual(customConfig);
+    const snapshot = sim.configSnapshot();
+    expect(snapshot.network).toEqual(customConfig);
+    snapshot.network.minLatency = 0;
+    snapshot.chaos.crashProb = 1;
+    expect(customConfig.minLatency).toBe(20);
+    expect(sim.chaosConfig.crashProb).toBe(0);
+    customConfig.dupProb = 1;
+    expect(r.trace.config).toMatchObject({ network: { dupProb: 0.15 } });
   });
 
   it("settle returns SchedulerRunResult with completion and step count", async () => {

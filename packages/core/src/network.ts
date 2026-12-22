@@ -33,8 +33,8 @@ export const DEFAULT_NETWORK: NetworkConfig = {
   dupProb: 0,
 };
 
-/** Per-destination message handler. Wired by the Simulator for each node. */
-export type DeliverFn = (m: Message) => void;
+/** Forward the handler result to the scheduler so rejected promises fail the step. */
+export type DeliverFn = (m: Message) => unknown;
 
 /**
  * Sample a deterministic delivery latency in `[minLatency, maxLatency]` (inclusive)
@@ -113,6 +113,7 @@ export class PartitionManager {
 
   /** Remove all partitions whose window has ended (housekeeping). */
   gc(now: number): void {
+    if (this.active.length === 0) return;
     this.active = this.active.filter((p) => p.end > now);
   }
 
@@ -192,7 +193,7 @@ export class BasicNetwork implements SimNetworkLike {
         to,
         summary,
       });
-      this.o.deliver({ from, to, payload: clonedPayload });
+      return this.o.deliver({ from, to, payload: clonedPayload });
     };
     const meta: ScheduleMeta = {
       kind: "deliver",

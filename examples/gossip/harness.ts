@@ -2,6 +2,7 @@ import type { NetworkContext, NetworkFactory, Simulator } from "@sx4im/chronos-c
 import { SimNetwork } from "@sx4im/chronos-net";
 import type { SimTestBody } from "@sx4im/chronos-vitest";
 import { expectInvariant } from "@sx4im/chronos-vitest";
+import { recoverAndSync } from "../recovery.js";
 import { GossipNode } from "./gossip.js";
 
 export const GOSSIP_MAX_STEPS = 2_000;
@@ -27,86 +28,60 @@ export const gossipChaos = {
 
 export const gossipSafetyBody: SimTestBody = async (sim: Simulator) => {
   const nodeIds = sim.nodes.map((n) => n.id);
-  const gossipNodes = new Map<string, GossipNode>();
-
-  for (const node of sim.nodes) {
-    const g = new GossipNode(node.env, nodeIds, 2, 20);
-    gossipNodes.set(node.id, g);
-    g.start();
+  const peers = sim.nodes.map((node) => new GossipNode(node.env, nodeIds, 2, 20));
+  const writes = new Map<string, { value: string; version: number; origin: string }>();
+  for (const [i, peer] of peers.entries()) {
+    peer.start(8);
+    const origin = peer.env.nodeId;
+    const key = `key-${origin}`;
+    // Old packets may arrive after a newer local write. Exercise both versions.
+    for (const version of [1, 2]) {
+      peer.env.setTimeout(
+        () => {
+          const value = `val-${origin}-${version}`;
+          peer.set(key, value);
+          writes.set(key, { value, version, origin });
+        },
+        i * 5 + (version - 1) * 30,
+      );
+    }
   }
 
-  // Each node writes a unique key=value
-  for (let i = 0; i < sim.nodes.length; i++) {
-    const node = sim.nodes[i];
-    if (!node) continue;
-    const g = gossipNodes.get(node.id);
-    if (!g) continue;
-    const nodeId = node.id;
-    node.env.setTimeout(() => {
-      g.set(`key-${nodeId}`, `val-${nodeId}`);
-    }, i * 5);
-  }
-
-  await sim.settle();
-
-  // Invariant 1: Consistency — for any key, all alive nodes that have it
-  // hold the same (value, version, origin) tuple.
-  expectInvariant("gossip consistency: alive nodes agree on each key's value", (world) => {
-    const crashed = new Set(world.crashedNodes);
-    const aliveIds = nodeIds.filter((id) => !crashed.has(id));
-
-    // Collect all keys across alive nodes
-    const allKeys = new Set<string>();
-    for (const id of aliveIds) {
-      const g = gossipNodes.get(id);
-      if (!g) continue;
-      for (const key of g.store.keys()) allKeys.add(key);
-    }
-
-    for (const key of allKeys) {
-      let refValue: string | undefined;
-      let refVersion: number | undefined;
-      let refOrigin: string | undefined;
-      let refHolder: string | undefined;
-
-      for (const id of aliveIds) {
-        const entry = gossipNodes.get(id)?.store.get(key);
-        if (!entry) continue;
-
-        if (refValue === undefined) {
-          refValue = entry.value;
-          refVersion = entry.version;
-          refOrigin = entry.origin;
-          refHolder = id;
-        } else if (
-          entry.value !== refValue ||
-          entry.version !== refVersion ||
-          entry.origin !== refOrigin
-        ) {
-          throw new Error(
-            `Key "${key}" diverged: node ${refHolder} has (${refValue}, v${refVersion}, ${refOrigin}) ` +
-              `but node ${id} has (${entry.value}, v${entry.version}, ${entry.origin})`,
-          );
+  const versions = peers.map(() => new Map<string, number>());
+  expectInvariant("gossip monotonicity: versions never regress", (_world) => {
+    for (const [i, peer] of peers.entries()) {
+      const previous = versions[i]!;
+      for (const [key, version] of previous) {
+        const current = peer.store.get(key)?.version;
+        if (current === undefined || current < version) {
+          throw new Error(`${peer.env.nodeId} lost version ${version} of ${key}`);
         }
       }
+      for (const [key, entry] of peer.store) previous.set(key, entry.version);
     }
-    return true;
   });
 
-  // Invariant 2: Monotonic version — a node's version for a key never decreases.
-  // (Tracked via the merge function's guard, but verified post-hoc here.)
-  expectInvariant("gossip monotonicity: versions never regress", (world) => {
-    const crashed = new Set(world.crashedNodes);
-    for (const id of nodeIds) {
-      if (crashed.has(id)) continue;
-      const g = gossipNodes.get(id);
-      if (!g) continue;
-      for (const [key, entry] of g.store) {
-        if (entry.version < 0) {
-          throw new Error(`Node ${id} key "${key}" has negative version ${entry.version}`);
+  await recoverAndSync(sim, () => {
+    for (const peer of peers) peer.syncAll();
+  });
+
+  expectInvariant(
+    "gossip consistency: every peer has the latest version of each written key",
+    () => {
+      for (const peer of peers) {
+        for (const [key, latest] of writes) {
+          const item = peer.store.get(key);
+          if (
+            item?.value !== latest.value ||
+            item.version !== latest.version ||
+            item.origin !== latest.origin
+          ) {
+            throw new Error(
+              `${peer.env.nodeId} did not converge on ${key} version ${latest.version}`,
+            );
+          }
         }
       }
-    }
-    return true;
-  });
+    },
+  );
 };

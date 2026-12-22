@@ -2,10 +2,7 @@ import type { NetworkContext, NetworkFactory, Simulator } from "@sx4im/chronos-c
 import { SimNetwork } from "@sx4im/chronos-net";
 import type { SimTestBody } from "@sx4im/chronos-vitest";
 import { expectInvariant } from "@sx4im/chronos-vitest";
-import {
-  TwoPhaseCoordinator,
-  TwoPhaseParticipant,
-} from "./twoPhaseCommit.js";
+import { TwoPhaseCoordinator, TwoPhaseParticipant } from "./twoPhaseCommit.js";
 
 export const TWO_PHASE_MAX_STEPS = 2_000;
 
@@ -28,7 +25,7 @@ export const twoPhaseChaos = {
   maxCrashFraction: 0.34,
 } as const;
 
-export const twoPhaseSafetyBody: SimTestBody = async (sim: Simulator) => {
+export const twoPhaseSafetyBody: SimTestBody = (sim: Simulator) => {
   const coordNode = sim.nodes[0];
   if (!coordNode) return;
 
@@ -42,23 +39,18 @@ export const twoPhaseSafetyBody: SimTestBody = async (sim: Simulator) => {
   for (let i = 0; i < participantNodes.length; i++) {
     const node = participantNodes[i]!;
     // Participant 0 votes ABORT in some runs, others vote COMMIT
-    const willCommit = i !== 0;
+    const willCommit = i !== 0 || node.env.random() >= 0.5;
     participants.push(new TwoPhaseParticipant(node.env, txId, coordNode.id, willCommit));
   }
 
   coordinator.start();
 
-  // Step the simulation until messages drain
-  await sim.settle();
-
-  // Safety Invariant 1: Atomicity — no participant commits while another aborts
-  expectInvariant("2PC Atomicity: all participants reach consistent decision", (world) => {
-    const crashed = new Set(world.crashedNodes);
+  // Check every step, including durable decisions at currently crashed peers.
+  expectInvariant("2PC Atomicity: no mixed commit and abort decisions", (_world) => {
     let committedCount = 0;
     let abortedCount = 0;
 
     for (const p of participants) {
-      if (crashed.has(p.env.nodeId)) continue;
       if (p.state === "COMMITTED") committedCount++;
       if (p.state === "ABORTED") abortedCount++;
     }
@@ -72,17 +64,12 @@ export const twoPhaseSafetyBody: SimTestBody = async (sim: Simulator) => {
   });
 
   // Safety Invariant 2: Non-spontaneous Commit
-  expectInvariant("2PC Non-spontaneous commit: no commit if any participant voted abort", (world) => {
-    const crashed = new Set(world.crashedNodes);
+  expectInvariant("2PC Non-spontaneous commit: commits require unanimous approval", (_world) => {
     const hasAbortVote = participants.some((p) => p.vote === "ABORT");
-
-    if (hasAbortVote) {
+    if (hasAbortVote || coordinator.decision !== "COMMIT") {
       for (const p of participants) {
-        if (crashed.has(p.env.nodeId)) continue;
         if (p.state === "COMMITTED") {
-          throw new Error(
-            `Participant ${p.env.nodeId} COMMITTED despite a participant voting ABORT!`,
-          );
+          throw new Error(`Participant ${p.env.nodeId} committed without unanimous approval`);
         }
       }
     }

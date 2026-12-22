@@ -19,6 +19,8 @@ export interface SimEnv {
   readonly nodeId: string;
   now(): number;
   random(): number; // [0,1) from the sim RNG
+  /** UUID v4. Simulation IDs come from the same seeded stream as random(). */
+  uuid(): string;
   sleep(ms: number): Promise<void>; // resolves after virtual ms
   setTimeout(cb: () => void, ms: number): TimerHandle;
   net: SimNet;
@@ -96,6 +98,7 @@ export function createEnv(opts: CreateEnvOptions): SimEnv {
     nodeId,
     now: () => clock.now(),
     random: () => rng.nextFloat(),
+    uuid: () => rng.uuid(),
     sleep: makeSleep(scheduler, clock, nodeId),
     setTimeout: makeSetTimeout(scheduler, clock, nodeId),
     net: net ?? noopNet,

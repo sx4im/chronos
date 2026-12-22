@@ -1,0 +1,244 @@
+{
+  "chronosVersion": "0.3.0",
+  "seed": "55",
+  "nodes": [
+    "node-0",
+    "node-1",
+    "node-2"
+  ],
+  "config": {
+    "network": {
+      "minLatency": 1,
+      "maxLatency": 15,
+      "dropProb": 0.05,
+      "dupProb": 0.05
+    },
+    "chaos": {
+      "partitionProb": 0.03,
+      "crashProb": 0.03,
+      "restartProb": 0.1,
+      "maxPartitionMs": 150,
+      "maxCrashFraction": 0.34
+    }
+  },
+  "maxSteps": 10000,
+  "invariant": {
+    "name": "strong eventual consistency (all alive nodes agree on state)",
+    "detail": "threw: Node node-1 has value \"val-from-node-2-2\" (t=20, w=node-2) but Node node-0 has \"val-from-node-1-1\" (t=10, w=node-1)"
+  },
+  "trace": {
+    "seed": "55",
+    "config": {
+      "network": {
+        "minLatency": 1,
+        "maxLatency": 15,
+        "dropProb": 0.05,
+        "dupProb": 0.05
+      },
+      "chaos": {
+        "partitionProb": 0.03,
+        "crashProb": 0.03,
+        "restartProb": 0.1,
+        "maxPartitionMs": 150,
+        "maxCrashFraction": 0.34
+      }
+    },
+    "nodes": [
+      "node-0",
+      "node-1",
+      "node-2"
+    ],
+    "events": [
+      {
+        "kind": "send",
+        "from": "node-1",
+        "to": "node-0",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 10,
+        "seq": 0
+      },
+      {
+        "kind": "send",
+        "from": "node-1",
+        "to": "node-2",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 10,
+        "seq": 1
+      },
+      {
+        "kind": "partition",
+        "groups": [
+          [
+            "node-0",
+            "node-1"
+          ],
+          [
+            "node-2"
+          ]
+        ],
+        "healAt": 161,
+        "t": 11,
+        "seq": 2
+      },
+      {
+        "kind": "deliver",
+        "from": "node-1",
+        "to": "node-2",
+        "summary": "dropped by partition {\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 11,
+        "seq": 3
+      },
+      {
+        "kind": "deliver",
+        "from": "node-1",
+        "to": "node-0",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 4
+      },
+      {
+        "kind": "send",
+        "from": "node-0",
+        "to": "node-1",
+        "summary": "dropped {\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 5
+      },
+      {
+        "kind": "send",
+        "from": "node-0",
+        "to": "node-1",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 6
+      },
+      {
+        "kind": "send",
+        "from": "node-0",
+        "to": "node-2",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 7
+      },
+      {
+        "kind": "send",
+        "from": "node-1",
+        "to": "node-0",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 8
+      },
+      {
+        "kind": "send",
+        "from": "node-1",
+        "to": "node-2",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 9
+      },
+      {
+        "kind": "send",
+        "from": "node-2",
+        "to": "node-0",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-2-2\",\"timestamp\":20,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 10
+      },
+      {
+        "kind": "send",
+        "from": "node-2",
+        "to": "node-1",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-2-2\",\"timestamp\":20,\"writerId\":\"n…",
+        "t": 20,
+        "seq": 11
+      },
+      {
+        "kind": "deliver",
+        "from": "node-1",
+        "to": "node-0",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 24,
+        "seq": 12
+      },
+      {
+        "kind": "deliver",
+        "from": "node-1",
+        "to": "node-2",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 27,
+        "seq": 13
+      },
+      {
+        "kind": "partition",
+        "groups": [
+          [
+            "node-0"
+          ],
+          [
+            "node-2",
+            "node-1"
+          ]
+        ],
+        "healAt": 178,
+        "t": 28,
+        "seq": 14
+      },
+      {
+        "kind": "deliver",
+        "from": "node-0",
+        "to": "node-1",
+        "summary": "dropped by partition {\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 28,
+        "seq": 15
+      },
+      {
+        "kind": "deliver",
+        "from": "node-2",
+        "to": "node-0",
+        "summary": "dropped by partition {\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-2-2\",\"timestamp\":20,\"writerId\":\"n…",
+        "t": 28,
+        "seq": 16
+      },
+      {
+        "kind": "deliver",
+        "from": "node-2",
+        "to": "node-1",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-2-2\",\"timestamp\":20,\"writerId\":\"n…",
+        "t": 29,
+        "seq": 17
+      },
+      {
+        "kind": "send",
+        "from": "node-1",
+        "to": "node-2",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-2-2\",\"timestamp\":20,\"writerId\":\"n…",
+        "t": 29,
+        "seq": 18
+      },
+      {
+        "kind": "deliver",
+        "from": "node-0",
+        "to": "node-2",
+        "summary": "dropped by partition {\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-1-1\",\"timestamp\":10,\"writerId\":\"n…",
+        "t": 33,
+        "seq": 19
+      },
+      {
+        "kind": "deliver",
+        "from": "node-1",
+        "to": "node-2",
+        "summary": "{\"type\":\"SYNC\",\"state\":{\"value\":\"val-from-node-2-2\",\"timestamp\":20,\"writerId\":\"n…",
+        "t": 34,
+        "seq": 20
+      },
+      {
+        "kind": "invariant-violation",
+        "name": "strong eventual consistency (all alive nodes agree on state)",
+        "detail": "threw: Node node-1 has value \"val-from-node-2-2\" (t=20, w=node-2) but Node node-0 has \"val-from-node-1-1\" (t=10, w=node-1)",
+        "t": 34,
+        "seq": 21
+      }
+    ],
+    "result": "violation"
+  }
+}

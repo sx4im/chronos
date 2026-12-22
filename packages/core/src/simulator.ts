@@ -6,7 +6,7 @@
 
 import { VirtualClock } from "./clock.js";
 import { Rng } from "./random.js";
-import { Scheduler, type SimEvent, type SchedulerRunResult } from "./scheduler.js";
+import { Scheduler, type SchedulerRunResult } from "./scheduler.js";
 import { createEnv, type SimEnv, type SimNet } from "./env.js";
 import {
   BasicNetwork,
@@ -53,6 +53,8 @@ export interface SimulatorOptions {
   netFactory?: NetworkFactory;
   chaos?: ChaosConfig;
   maxSteps?: number;
+  /** Optional harness budget check. Throw to stop before consuming the next live event. */
+  beforeStep?: () => void;
 }
 
 export interface SimNode {
@@ -68,7 +70,7 @@ export type RunResult =
   | { status: "ok"; trace: Trace }
   /** The step budget was exhausted while events were still pending: the run was
    *  truncated, so end-of-run conclusions ("system settled", liveness holds)
-   *  were NOT drawn. `pending` counts the events left in the heap. */
+   *  were NOT drawn. `pending` excludes canceled events. */
   | { status: "timeout"; trace: Trace; steps: number; pending: number }
   | { status: "violation"; trace: Trace; invariant: string; detail: string };
 
@@ -86,14 +88,14 @@ export class Simulator {
   readonly maxSteps: number;
 
   private invariants: Invariant[] = [];
-  private receivers = new Map<string, (from: string, payload: unknown) => void>();
+  private receivers = new Map<string, (from: string, payload: unknown) => unknown>();
   private crashed = new Set<string>();
 
   constructor(opts: SimulatorOptions) {
     this.seed = BigInt(opts.seed);
     this.clock = new VirtualClock();
     this.rng = new Rng(this.seed);
-    this.scheduler = new Scheduler(this.clock, this.rng);
+    this.scheduler = new Scheduler(this.clock, this.rng, opts.beforeStep);
     this.trace = new TraceLogger();
     this.partitions = new PartitionManager();
     this.networkConfig = { ...DEFAULT_NETWORK, ...opts.network };
@@ -150,6 +152,10 @@ export class Simulator {
     return this;
   }
 
+  get hasLivenessInvariants(): boolean {
+    return this.invariants.some((inv) => inv.kind === "liveness");
+  }
+
   /** The world view passed to invariant checks. */
   public getWorld(): WorldView {
     return {
@@ -186,29 +192,12 @@ export class Simulator {
 
   /** Run until the queue drains, an invariant breaks, or maxSteps is hit. */
   async run(opts: RunOptions = {}): Promise<RunResult> {
-    const cap = opts.maxSteps ?? this.maxSteps;
-    let steps = 0;
-
     try {
-      const outcome = await this.scheduler.run({
-        maxSteps: cap,
-        onStep: (ev) => this.onStep(ev, steps++),
-        onStepEnd: () => {
-          for (const inv of this.invariants) {
-            if (inv.kind === "liveness") continue;
-            checkInvariant(inv, this.getWorld());
-          }
-        },
-      });
+      const outcome = await this.drain(opts.maxSteps ?? this.maxSteps);
       if (!outcome.completed) {
         return {
           status: "timeout",
-          trace: this.trace.toTrace(
-            String(this.seed),
-            this.configSnapshot(),
-            this.ids(),
-            "timeout",
-          ),
+          trace: this.snapshot("timeout"),
           steps: outcome.steps,
           pending: this.scheduler.pendingCount(),
         };
@@ -216,17 +205,13 @@ export class Simulator {
       for (const inv of this.invariants) {
         if (inv.kind === "liveness") checkInvariant(inv, this.getWorld());
       }
-      return this.okResult();
+      return { status: "ok", trace: this.snapshot("ok") };
     } catch (e) {
       if (e instanceof InvariantViolated) {
-        this.trace.append(this.clock.now(), {
-          kind: "invariant-violation",
-          name: e.invariant,
-          detail: e.detail,
-        });
+        this.recordViolation(e);
         return {
           status: "violation",
-          trace: this.trace.toTrace(String(this.seed), this.configSnapshot(), this.ids(), "violation"),
+          trace: this.snapshot("violation"),
           invariant: e.invariant,
           detail: e.detail,
         };
@@ -235,24 +220,46 @@ export class Simulator {
     }
   }
 
-  /** Run until the queue is empty (no step cap beyond maxSteps). Used inside sim
-   *  bodies. Returns the SchedulerRunResult indicating whether the heap drained
-   *  or hit the step budget. */
+  /** Drain a phase with the same chaos and safety checks as run(). A failed
+   *  safety check aborts the scenario. Liveness belongs to the final run(). */
   async settle(): Promise<SchedulerRunResult> {
-    return await this.scheduler.run({ maxSteps: this.maxSteps });
+    try {
+      return await this.drain(this.maxSteps);
+    } catch (error) {
+      if (error instanceof InvariantViolated) this.recordViolation(error);
+      throw error;
+    }
   }
 
-  // ------------------------------------------------------------------
-  private onStep(ev: SimEvent, _steps: number): void {
-    // Garbage-collect expired partitions occasionally.
-    this.partitions.gc(this.clock.now());
-    // Probabilistic chaos: a partition or node crash may start this step.
-    this.maybeChaos();
-    // (the run loop's onStepEnd handles safety checks)
-    void ev;
+  private drain(maxSteps: number): Promise<SchedulerRunResult> {
+    return this.scheduler.run({
+      maxSteps,
+      onStep: () => {
+        this.partitions.gc(this.clock.now());
+        this.maybeChaos();
+      },
+      onStepEnd: () => {
+        for (const inv of this.invariants) {
+          if (inv.kind !== "liveness") checkInvariant(inv, this.getWorld());
+        }
+      },
+    });
+  }
+
+  private recordViolation(error: InvariantViolated): void {
+    const now = this.clock.now();
+    // An inline expectInvariant can log the violation before throwing it.
+    const last = this.trace.events.at(-1);
+    if (last?.kind === "invariant-violation" && last.t === now &&
+        last.name === error.invariant && last.detail === error.detail) return;
+    this.trace.append(now, {
+      kind: "invariant-violation", name: error.invariant, detail: error.detail,
+    });
   }
 
   private maybeChaos(): void {
+    const { partitionProb, crashProb, restartProb } = this.chaosConfig;
+    if (!partitionProb && !crashProb && !restartProb) return;
     evaluateStepChaos({
       rng: this.rng,
       chaosConfig: this.chaosConfig,
@@ -268,19 +275,14 @@ export class Simulator {
     return this.nodes.map((n) => n.id);
   }
 
-  private configSnapshot(): { network: NetworkConfig; chaos: ChaosConfig } {
+  /** Effective settings, including an injected network's own configuration. */
+  configSnapshot(): { network: NetworkConfig; chaos: Required<ChaosConfig> } {
     const network = this.net.getConfig?.() ?? this.networkConfig;
-    return { network, chaos: this.chaosConfig };
+    return { network: { ...network }, chaos: { ...this.chaosConfig } };
   }
 
-  private okResult(): RunResult {
-    const trace = this.trace.toTrace(
-      String(this.seed),
-      this.configSnapshot(),
-      this.ids(),
-      "ok",
-    );
-    return { status: "ok", trace };
+  private snapshot(result: Trace["result"]): Trace {
+    return this.trace.toTrace(String(this.seed), this.configSnapshot(), this.ids(), result);
   }
 }
 

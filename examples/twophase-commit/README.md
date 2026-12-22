@@ -1,12 +1,12 @@
-# Two-Phase Commit (2PC) — a dogfood for Chronos
+# Two-phase commit
 
-A **Two-Phase Commit (2PC) Coordinator and Participant** protocol run under Chronos, exercising transaction atomicity:
+Run `pnpm test examples/twophase-commit` to check transaction safety across 1,000 seeds.
 
-1. **Atomicity Safety** — *all non-crashed participants reach identical transaction decisions (never mixed commit and abort).*
-2. **Non-Spontaneous Commit** — *if any participant votes ABORT (or times out), no participant ever commits.*
+One participant uses seeded randomness to choose its vote. The others vote to commit. The coordinator aborts on a negative vote or a 100 ms virtual timeout. It sends its decision and retries three times at 50 ms intervals.
 
-Each coordinator and participant uses only the injected `SimEnv`.
+Chronos checks two properties after every step, including the retained state of crashed participants.
 
-## Findings
+- A committed participant and an aborted participant must never coexist.
+- A participant may commit only after unanimous approval and a coordinator commit decision.
 
-Across **1000 seeds** of chaos (packet drops, reordering, network partitions, and node crashes), Chronos confirmed **100% atomicity** with zero invariant violations.
+A separate reliable-network test exercises both commit and abort. The fault sweep checks safety even when the coordinator crashes or messages are lost. A participant can remain undecided in those cases.

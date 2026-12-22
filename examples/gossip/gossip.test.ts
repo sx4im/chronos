@@ -49,6 +49,7 @@ describe("gossip — consistency under Chronos", () => {
         gossipSafetyBody,
       );
       expect(out.violated).toBe(false);
+      expect(out.timedOut).not.toBe(true);
       expect(out.capsulePath).toBeUndefined();
     },
   );
@@ -64,7 +65,8 @@ describe("gossip — consistency under Chronos", () => {
 
     const runOnce = async (seed: bigint) => {
       const sim = buildSimulator(opts, seed);
-      await executeScenario(sim, gossipSafetyBody);
+      expect(await executeScenario(sim, gossipSafetyBody)).toEqual({ timedOut: false });
+      expect(sim.scheduler.hasPending()).toBe(false);
       return sim.trace.events;
     };
 

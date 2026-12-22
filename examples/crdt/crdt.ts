@@ -42,7 +42,9 @@ export class LwwRegister<T> {
   }
 
   public write(val: T): void {
-    const now = this.env.now();
+    // Local writes must advance the timestamp, including a write at t=0 or
+    // two writes in one virtual millisecond.
+    const now = Math.max(this.env.now(), this.current.timestamp + 1);
     const newState: RegisterState<T> = {
       value: val,
       timestamp: now,

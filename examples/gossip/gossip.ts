@@ -10,7 +10,6 @@ export type GossipMessage = {
 
 export class GossipNode {
   public readonly store = new Map<string, { value: string; version: number; origin: string }>();
-  private heartbeat: { cancel: () => void } | null = null;
 
   constructor(
     public readonly env: SimEnv,
@@ -42,12 +41,16 @@ export class GossipNode {
     return false;
   }
 
-  public start(): void {
+  public start(rounds = 8): void {
     const tick = () => {
       this.gossipRound();
-      this.heartbeat = this.env.setTimeout(tick, this.intervalMs);
+      if (--rounds > 0) this.env.setTimeout(tick, this.intervalMs);
     };
-    this.heartbeat = this.env.setTimeout(tick, this.intervalMs);
+    if (rounds > 0) this.env.setTimeout(tick, this.intervalMs);
+  }
+
+  public syncAll(): void {
+    this.sendTo(this.peers.filter((id) => id !== this.env.nodeId));
   }
 
   private gossipRound(): void {
@@ -62,6 +65,10 @@ export class GossipNode {
       pool.splice(idx, 1);
     }
 
+    this.sendTo(targets);
+  }
+
+  private sendTo(targets: string[]): void {
     for (const [key, entry] of this.store) {
       const msg: GossipMessage = {
         type: "GOSSIP",
