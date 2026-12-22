@@ -1,7 +1,7 @@
 // Raft-lite under Chronos — the flagship dogfood (Phase 6.1).
 //
 // Two `simTest`s assert Raft's safety invariants run after run across many
-// seeds; a third uses the pure `runSimTest` engine to sweep 1000 seeds with
+// seeds; a third uses the pure `runSimTest` engine to sweep 2000 seeds with
 // chaos and asserts none violate (the "thousands of seeds" check from the
 // build plan); the fourth proves the runs are bit-for-bit deterministic from
 // the seed. Capsules go to per-test temp dirs (mkdtemp under os.tmpdir) so a
@@ -27,7 +27,9 @@ import {
 
 const dir = (): string => mkdtempSync(join(tmpdir(), "chronos-raft-"));
 
-describe("raft-lite — safety invariants under Chronos", () => {
+// Coverage instrumentation can push even the 200-seed sweep past 30s on a
+// busy runner. Give this suite the same headroom as its longest sweep.
+describe("raft-lite — safety invariants under Chronos", { timeout: 120_000 }, () => {
   // Baseline: no chaos, only the fault network (a few drops/dups). Election +
   // replication must still be safe — this is the green-path sanity check before
   // we throw partitions and crashes at it.
@@ -57,12 +59,7 @@ describe("raft-lite — safety invariants under Chronos", () => {
   // engine (not `simTest`, which would register a *failing* vitest test on the
   // first violator) lets us claim "no violator found across 2000 seeds" as a
   // green assertion rather than a red test.
-  // 2000 seeds under chaos is the build-plan headline; give it headroom past the
-  // suite-wide 30s timeout so a slower CI runner can't flake it.
-  it(
-    "sweeps 2000 seeds with chaos and finds no violator",
-    { timeout: 120_000 },
-    async () => {
+  it("sweeps 2000 seeds with chaos and finds no violator", async () => {
     const out = await runSimTest(
       {
         seeds: 2000,
