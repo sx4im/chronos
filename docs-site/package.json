@@ -7,7 +7,7 @@
     "dev": "vitepress dev",
     "build": "vitepress build",
     "preview": "vitepress preview",
-    "build:site": "npm run build && npm run build:inspector",
+    "build:site": "npm run build && npm run build:inspector && node scripts/check-pages.mjs",
     "build:inspector": "cd ../packages/inspector && npm run build -- --base /inspector/ --outDir ../../docs-site/.vitepress/dist/inspector --emptyOutDir",
     "typecheck": "vue-tsc --noEmit"
   },

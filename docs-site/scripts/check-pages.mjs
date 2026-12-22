@@ -1,0 +1,71 @@
+// Check what a direct request can read before Vue or React has loaded.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const dist = new URL("../.vitepress/dist/", import.meta.url);
+const read = (file) => readFile(new URL(file, dist), "utf8");
+const sitemap = await read("sitemap.xml");
+const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+const origin = "https://docs-site-chronos.vercel.app";
+const descriptions = new Set();
+
+for (const path of [
+  "/",
+  "/guide/quickstart",
+  "/guide/agents",
+  "/api/",
+  "/inspector/",
+]) {
+  assert.ok(
+    urls.includes(origin + path),
+    path + " is missing from the sitemap",
+  );
+}
+
+for (const url of urls) {
+  const { origin: host, pathname } = new URL(url);
+  assert.equal(host, origin);
+  const file =
+    pathname.slice(1) + (pathname.endsWith("/") ? "index.html" : ".html");
+  const html = await read(file);
+  assert.ok(
+    html.includes('rel="canonical" href="' + url + '"'),
+    file + " canonical",
+  );
+  const description = html.match(
+    /<meta name="description" content="([^"]+)"/,
+  )?.[1];
+  assert.ok(
+    description && !descriptions.has(description),
+    file + " description",
+  );
+  descriptions.add(description);
+
+  if (pathname === "/inspector/") continue;
+  const switches = html.match(/<button [^>]*VPSwitchAppearance[^>]*>/g) ?? [];
+  assert.ok(switches.length, file + " theme switch");
+  for (const tag of switches) {
+    assert.match(
+      tag,
+      /aria-label="Dark mode"/,
+      file + " switch name before hydration",
+    );
+  }
+  assert.match(
+    html,
+    /DocSearch-Button-Keys" aria-hidden="true"/,
+    file + " search shortcut",
+  );
+  assert.match(
+    html,
+    /DocSearch-Button-Placeholder">Search</,
+    file + " search name",
+  );
+}
+
+assert.match(await read("404.html"), /name="robots" content="noindex"/);
+console.log(
+  "Verified metadata and initial navigation labels on",
+  urls.length,
+  "sitemap pages.",
+);

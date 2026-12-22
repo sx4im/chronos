@@ -40,6 +40,23 @@ export default defineConfig({
     ],
     ["link", { rel: "icon", href: "/logo.svg", type: "image/svg+xml" }],
   ],
+  transformHtml(html) {
+    // The default theme sets its switch title only after hydration. Keep
+    // the switch name stable and the search shortcut out of its label.
+    return html
+      .replaceAll(
+        'class="VPSwitch VPSwitchAppearance"',
+        'class="VPSwitch VPSwitchAppearance" aria-label="Dark mode"',
+      )
+      .replace(
+        'class="DocSearch DocSearch-Button" aria-label="Search"',
+        'class="DocSearch DocSearch-Button" aria-keyshortcuts="Control+k Meta+k"',
+      )
+      .replace(
+        'class="DocSearch-Button-Keys"',
+        'class="DocSearch-Button-Keys" aria-hidden="true"',
+      );
+  },
   transformHead({ pageData, assets }): HeadConfig[] {
     if (pageData.isNotFound || pageData.relativePath === "404.md") {
       return [["meta", { name: "robots", content: "noindex" }]];
@@ -53,7 +70,9 @@ export default defineConfig({
     const image = SITE + "/social.png";
     const fonts = assets
       .filter((asset) =>
-        /(?:public-sans|newsreader)-latin-wght-normal\.[^.]+\.woff2$/.test(asset),
+        /(?:public-sans|newsreader)-latin-wght-normal\.[^.]+\.woff2$/.test(
+          asset,
+        ),
       )
       .map((asset): HeadConfig => [
         "link",
