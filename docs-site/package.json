@@ -2,13 +2,25 @@
   "name": "chronos-docs-site",
   "private": true,
   "type": "module",
-  "description": "VitePress docs site for Chronos. Self-contained: NOT a pnpm-workspace member, so the root pnpm typecheck && pnpm lint && pnpm test && pnpm build green bar never depends on it. Built and deployed by .github/workflows/docs.yml (GitHub Pages).",
+  "description": "The Chronos documentation site, built independently with VitePress and hosted on Vercel.",
   "scripts": {
     "dev": "vitepress dev",
     "build": "vitepress build",
-    "preview": "vitepress preview"
+    "preview": "vitepress preview",
+    "build:site": "npm run build && npm run build:inspector",
+    "build:inspector": "cd ../packages/inspector && npm run build -- --base /inspector/ --outDir ../../docs-site/.vitepress/dist/inspector --emptyOutDir",
+    "typecheck": "vue-tsc --noEmit"
   },
   "devDependencies": {
-    "vitepress": "^1.6.4"
+    "@fontsource-variable/public-sans": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.48",
+    "vue-tsc": "^3.4.4"
+  },
+  "overrides": {
+    "vite": "^6.4.6"
   }
 }

@@ -1,77 +1,50 @@
-# Examples
+---
+title: Distributed systems testing examples
+description: Run Chronos examples for retries, replicated counters, Raft elections, CRDT recovery, gossip and two-phase commit under deterministic network faults.
+---
 
-All examples live in the repository under [`examples/`](https://github.com/sx4im/chronos/tree/main/examples) and run as part of the test suite.
+# Distributed systems examples
 
-## `counter`: smallest race condition
+Start with the [duplicate order](/guide/quickstart) for a single test you can copy. The five [repository examples](https://github.com/sx4im/chronos/tree/main/examples) exercise larger protocols. Each model specifies the property it checks and the faults it allows.
 
-A replicated counter with a deliberate bug: the receive handler is not idempotent, so duplicated messages double-count, and dropped messages leave replicas behind.
+## Run an example
 
-```ts
-env.net.onReceive(() => {
-  this.value++; // BUG: not idempotent, double-counts duplicates.
-});
+From a checkout of the repository, use a current Node.js LTS release and the pnpm version in `package.json`.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test examples/counter
 ```
 
-The test sweeps seeds under 15% drop and 15% duplication probabilities. Chronos finds the violating seed, writes a capsule, and reproduces the trace bit for bit.
+Replace `counter` with any directory below. Full sweeps can take a while. To sample a smaller range on a POSIX shell, run `CHRONOS_MAX_SEEDS=50 pnpm test examples/raft-lite`. A passing sweep covers the schedules tested.
 
-```
-✗ seed 42 violated "all counts equal" (n0=4, n1=5, n2=4)
-  -> wrote capsule: .chronos/failures/42.json
-```
+## Replicated counter
 
-Source: [`examples/counter`](https://github.com/sx4im/chronos/tree/main/examples/counter)
+The [counter](https://github.com/sx4im/chronos/tree/main/examples/counter) increments on every received message. Duplicating a message can increment twice. Losing a message can leave a replica behind.
 
-## `raft-lite`: consensus safety under chaos
+The test checks agreement on a reliable network, then searches for a failing seed with drops and duplicates enabled. It saves the failure and verifies the trace using the same network factory. Start here to learn [failure replay](/guide/replay).
 
-A Raft implementation with leader election and log replication. Nodes rely on `env` for randomized election timeouts (`env.random()`) and heartbeats (`env.setTimeout()`).
+## Raft elections and replication
 
-Two per-step safety invariants are evaluated after every scheduler step:
+[Raft-lite](https://github.com/sx4im/chronos/tree/main/examples/raft-lite) uses virtual election timeouts and heartbeats. A 2,000-seed sweep checks two safety properties during a bounded run with drops, duplicates, partitions, crashes and restarts.
 
-1. **Election safety**: at most one leader per term.
-2. **Commit agreement**: committed entries never diverge across nodes.
+- At most one node can become leader in a given term.
+- Committed entries must agree across live nodes.
 
-The test suite sweeps 2,000 seeds under network drops, duplicates, partitions, crashes, and restarts.
+The protocol is simplified. The bounded test makes no promise about how quickly an election will succeed.
 
-Source: [`examples/raft-lite`](https://github.com/sx4im/chronos/tree/main/examples/raft-lite)
+## Last-writer-wins register
 
-## `crdt`: state-based LWW register
+The [CRDT example](https://github.com/sx4im/chronos/tree/main/examples/crdt) records writes that actually ran. After faults stop, replicas exchange state over a reliable simulated network. They must agree on the highest timestamp, breaking ties by writer ID.
 
-A state-based Conflict-Free Replicated Data Type (LWW-Register) using timestamp and node ID tiebreakers for concurrent writes.
+[Seed 55](https://github.com/sx4im/chronos/blob/main/examples/crdt/fixtures/chaos-55.json) caught a problem in the recovery test itself. A new partition interrupted the exchange that was supposed to restore consistency. The regression test checks that recovery now completes.
 
-Two safety properties are verified:
+## Gossip replication
 
-1. **Strong eventual consistency**: when network activity settles, all active nodes reach identical state.
-2. **LWW ordering**: the converged value matches the update with the highest timestamp and writer ID.
+In the [gossip test](https://github.com/sx4im/chronos/tree/main/examples/gossip), each peer writes two versions of a key and shares its records with randomly chosen neighbors. Versions must never decrease, even when messages arrive late. After eight rounds at most, a reliable exchange checks that all peers hold the latest writes.
 
-Source: [`examples/crdt`](https://github.com/sx4im/chronos/tree/main/examples/crdt)
+## Two-phase commit
 
-## `twophase-commit`: transaction atomicity
+The [transaction test](https://github.com/sx4im/chronos/tree/main/examples/twophase-commit) covers both votes, coordinator timeouts and retries. A commit requires unanimous approval and a coordinator commit decision. Committed and aborted participants must never coexist. A lost decision can leave a participant undecided.
 
-A Two-Phase Commit (2PC) coordinator and participant implementation testing transaction state transitions under network partitions and timeouts.
-
-Invariants verified:
-
-1. **Atomicity**: active participants reach matching transaction outcomes (all committed or all aborted).
-2. **Non-spontaneous commit**: no participant commits if any participant voted to abort.
-
-Source: [`examples/twophase-commit`](https://github.com/sx4im/chronos/tree/main/examples/twophase-commit)
-
-## `gossip`: epidemic dissemination
-
-An epidemic gossip protocol where nodes periodically exchange state vectors with randomly selected peers.
-
-Invariants verified:
-
-1. **Gossip consistency**: all active nodes holding a key agree on its value, version, and origin ID.
-2. **Monotonicity**: stored record versions never decrease.
-
-Source: [`examples/gossip`](https://github.com/sx4im/chronos/tree/main/examples/gossip)
-
-## Writing your own
-
-The workflow used by these examples:
-
-1. Write your system against `SimEnv` ([DI guide](/guide/di)).
-2. Define correctness properties using `expectInvariant`.
-3. Sweep seeds with network faults enabled ([quickstart](/guide/quickstart)).
-4. Pin failing seeds with `replayTest` ([replay guide](/guide/replay)).
+The register, gossip and transaction suites each run 1,000 seeds by default. To build your own workload, [inject the environment](/guide/di), define a safety or liveness property, then [choose the network faults](/concepts/network).

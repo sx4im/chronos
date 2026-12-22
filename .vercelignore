@@ -16,3 +16,10 @@ coverage
 *.swp
 *.swo
 *~
+.env
+.env.*
+.github-pages
+graft
+.seo-cache
+.chronos
+**/dist

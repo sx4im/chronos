@@ -1,126 +1,84 @@
-# The CLI
+---
+title: Chronos CLI reference
+description: Run a deterministic Node.js demo, sweep seeds, replay failures, compare traces, export CSV or Markdown, and inspect capsules locally or over MCP.
+---
 
-The `@sx4im/chronos-cli` package provides the `chronos` command line tool for replaying, tracing, sweeping, inspecting, and auditing simulation tests.
+# CLI reference
 
-```
-chronos replay  <capsule> [scenario]   re-run a saved failure; verify bit-identical reproduction
-chronos trace   <capsule>              print the recorded event timeline
-chronos sweep   <scenario> [seeds]     run a scenario across N seeds (default 1000)
-chronos shrink  <capsule> <scenario>   reduce a failing capsule's fault config to minimum
-chronos open    <capsule>              open the time-travel Inspector preloaded with the capsule
-chronos explain <capsule>              summarize the failure via an LLM (OpenAI/Anthropic/Gemini/custom)
-chronos stats   <capsule>              display simulation event and network statistics
-chronos check   [paths...]             scan source directories for unseeded global calls
-chronos export  <capsule> [flags]      export trace timelines to Markdown tables or CSV files
-chronos doctor                         verify local environment setup and Node version compatibility
-```
+[Install Chronos](/guide/quickstart#install) in the project first. Use `npx chronos --help` or `pnpm exec chronos --help` to run its local binary. Running `npx chronos` without an installation can resolve an unrelated npm project.
 
-## Scenario modules
+## Demo and Inspector
 
-A scenario module exports options and execution logic used by `simTest`:
-
-```ts
-// scenario.ts
-import type { Simulator, NetworkFactory } from "@sx4im/chronos-core";
-import { SimNetwork } from "@sx4im/chronos-net";
-
-export const nodes = 3;
-export const maxSteps = 10_000;
-export const netFactory: NetworkFactory = (ctx) =>
-  new SimNetwork({
-    ...ctx,
-    config: { minLatency: 1, maxLatency: 10, dropProb: 0.15, dupProb: 0.15 },
-  });
-
-export const body = (sim: Simulator) => {
-  // initialize system using sim.nodes[*].env and add invariants
-};
+```sh
+npx chronos demo
+npx chronos demo --open
+npx chronos open .chronos/failures/42.json
 ```
 
-Recognized exports include `body` (required), `nodes`, `netFactory`, `network`, `chaos`, `maxSteps`, and `chronosDir`.
+The demo reproduces a duplicate order and verifies its own replay. The Inspector is bundled. Open the printed address and press Ctrl+C to stop the loopback server. Select **Timeline**, **Sequence** or **Metrics**. Press **?** to see keyboard shortcuts or **V** to jump to a violation.
 
-## `chronos replay`
+You can <a href="/inspector/" target="_self">try the hosted Inspector</a> with a counter example. A file picked in the browser stays in that browser. The viewer accepts files up to 128 MiB and limits the displayed events in very large traces. Use CLI tools to analyze the full accepted recording.
 
-```bash
-chronos replay .chronos/failures/42.json              # re-run from seed and configuration
-chronos replay .chronos/failures/42.json scenario.ts  # verify event-for-event match
+## Sweep
+
+A scenario is an executable ESM module. Save the [example module](/retry.mjs) as `retry.mjs` or write one that exports `nodes` and a function named `body`. It can also export `netFactory`, `network`, `chaos`, `maxSteps` and `chronosDir`. Use `.mjs` for portability across supported Node versions.
+
+```sh
+npx chronos sweep retry.mjs --seeds 50
+npx chronos sweep retry.mjs 50 --json --fail-on-violation
 ```
 
-Without a scenario file, the simulation is rebuilt from the capsule seed and configuration. When given a scenario module, `replay` executes the test body and verifies that the new trace matches the capsule output event for event.
+The default count is 1,000. The command reports violating seeds and writes the first failure. Survey mode returns 0 after a successful sweep even if it found violations. For CI, `--fail-on-violation` returns 1 when a seed violates an invariant. Skipped liveness checks also return 1. A configuration, file or execution error returns 2.
 
-## `chronos trace`
+## Replay, diff and shrink
 
-Prints the timeline of events from a capsule with virtual timestamps, including message sends, deliveries, drops, timer firings, crashes, restarts, and invariant failures.
-
-## `chronos sweep`
-
-```bash
-chronos sweep scenario.ts 5000
+```sh
+npx chronos replay retry-42.json
+npx chronos replay retry-42.json retry.mjs --json
+npx chronos diff before.json after.json
+npx chronos shrink retry-42.json retry.mjs
 ```
 
-Runs the scenario across seeds `0` to `N-1` and outputs a failure capsule for the first failing seed.
+Replay without a scenario reads metadata. Supply the trusted scenario to execute and compare the run. A mismatch returns 1. Diff compares only the ordered events and returns 1 on the first difference. Shrink requires the reproducing scenario to search for a simpler failure. See [replay workflows](/guide/replay#replay-workflows).
 
-## `chronos shrink`
+## Trace, stats and export
 
-Reduces chaos parameters to minimal values. See [Shrinking failure capsules](/guide/replay#shrinking-a-capsule).
-
-## `chronos open`
-
-```bash
-chronos open .chronos/failures/42.json
+```sh
+npx chronos trace retry-42.json
+npx chronos stats retry-42.json --json
+npx chronos export retry-42.json --format markdown -o trace.md
+npx chronos export retry-42.json -f csv -o trace.csv
 ```
 
-Starts the local Inspector UI web server preloaded with the capsule, displaying message sequence diagrams and event timelines.
+Stats pairs identical message summaries in send order. Two different payloads can share a summary, so latency and duplicate counts are estimates. Messages still in flight when a run stops early appear as pending. A retry is a new send, distinct from a network duplicate.
 
-## `chronos explain`
+Export prints to stdout without `-o`. Choose a separate output file. An existing regular report can be replaced. The CLI rejects links and attempts to overwrite the input capsule.
 
-Sends a structured failure summary to an LLM and prints the explanation. Set one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY`, or point `LLM_BASE_URL` (+ `LLM_API_KEY`) at any OpenAI-compatible endpoint — Ollama, LM Studio, vLLM, OpenRouter, Groq. If no key is set, it logs a notice and exits cleanly.
+## Check and doctor
 
-The summary is redacted before it leaves your machine (JWTs and `token=`/`key=`/`secret=`/`password=` values are replaced), and the key is sent as a header, never in a URL. An API key is only sent over plaintext `http` to a loopback host; anywhere else `explain` requires `https`.
-
-## `chronos stats`
-
-```bash
-chronos stats .chronos/failures/42.json
+```sh
+npx chronos check src
+npx chronos doctor
 ```
 
-Prints event frequency breakdowns, total message counts, delivery percentages, drop rates, duplication rates, and virtual latency bounds.
+Check flags common nondeterministic calls in JS and TS. It uses patterns and can miss aliases or indirect calls. Doctor checks runtime compatibility, guard settings, the bundled Inspector and source diagnostics. Review findings in context, especially for production-only adapters.
 
-## `chronos check`
+## MCP and explain
 
-```bash
-chronos check                    # scan packages/ and examples/
-chronos check packages/core      # scan a specific directory
-```
+`chronos mcp` starts a [read-only stdio server](/guide/agents) for the built-in example. Use `--dir` to include a specific folder.
 
-Scans source files (`.ts`, `.js`) for direct calls to `Math.random()`, `Date.now()`, `performance.now()`, or `setTimeout()` that bypass `SimEnv`. Test files and core scheduler files are excluded.
-
-## `chronos export`
-
-```bash
-chronos export .chronos/failures/42.json --format markdown --output trace-report.md
-chronos export .chronos/failures/42.json --format csv --output trace.csv
-```
-
-Exports the trace timeline to Markdown tables or CSV files.
-
-## `chronos doctor`
-
-```bash
-chronos doctor
-```
-
-Verifies Node.js version requirements (>= 20), strict mode configuration status, and runs the compliance check across project directories.
+`chronos explain <capsule>` is optional. It may send the seed, nodes, invariant, configuration and summaries of the last 30 events to a model endpoint. Inspect the capsule first. Redaction is best effort. In non-interactive use without a configured provider the command skips the request. No provider is needed for testing, replay or MCP.
 
 ## Environment variables
 
-| Variable | Effect |
+| Setting | Effect |
 | --- | --- |
-| `CHRONOS_SEED` | Sets a single seed for replay and sweep commands |
-| `CHRONOS_MAX_SEEDS` | Caps count-form seed sweeps to `[0..cap)` (explicit seed arrays are exempt). Intended for CI: `CHRONOS_MAX_SEEDS=200 pnpm test` keeps thousand-seed example sweeps fast while local runs stay at full strength. Unset means no cap. |
-| `CHRONOS_DIR` | Sets output directory for `sweep` capsules (default `.chronos`) |
-| `CHRONOS_STRICT` | Configures strict guard level (`route`, `throw`, or `off`) |
-| `CHRONOS_MAX_CAPSULE_BYTES` | Raises the 128 MB limit on a capsule file read |
-| `CHRONOS_ALLOW_OUTSIDE_CAPSULES` | Allows reading capsules from outside cwd/`CHRONOS_DIR` |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | Enables `chronos explain` |
-| `LLM_BASE_URL` + `LLM_API_KEY` | Points `chronos explain` at any OpenAI-compatible endpoint |
+| `CHRONOS_SEED` | Force one signed decimal seed of up to 100 digits. |
+| `CHRONOS_MAX_SEEDS` | Limit a numeric sweep to a prefix. Explicit seed arrays keep their order. |
+| `CHRONOS_STRICT` | Choose `route` (default), `throw` or `off` for engine guards. |
+| `CHRONOS_DIR` | Set the failure directory root. Explicit `chronosDir` wins. |
+| `CHRONOS_CAPSULE_DIR` | Allow an extra capsule root for the CLI. |
+| `CHRONOS_MAX_CAPSULE_BYTES` | Set the CLI and engine read limit, normally 128 MiB. |
+| `CHRONOS_INSPECTOR_DIST` | Point the local server at a trusted Inspector build. |
+
+By default, scenarios must stay under the working directory or `CHRONOS_DIR`. Use `CHRONOS_ALLOW_OUTSIDE_SCENARIOS=1` only when you trust the external program. The separate `CHRONOS_ALLOW_OUTSIDE_CAPSULES=1` relaxes capsule path confinement. Neither option expands MCP’s configured directory.

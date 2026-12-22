@@ -1,62 +1,52 @@
+---
+title: Virtual time and deterministic scheduling in Node.js
+description: Understand event ordering, microtask draining, asynchronous callbacks, cancellation, safety checks and step budgets in Chronos.
+---
+
 # Virtual time and the scheduler
 
-Simulations execute through a single event queue. The scheduler design controls event ordering and virtual time progression.
+The virtual clock starts at 0 ms. Scheduling an event for 60 seconds later costs no real minute of waiting. The callback itself still uses CPU time.
 
-## The event heap: `(time, seq)`
+## The event heap
 
-The scheduler uses a binary min-heap ordered by a tuple:
+Events are ordered by `(time, seq)`. Time is the requested virtual deadline. The increasing sequence number breaks ties in insertion order. Canceled events are skipped without using the step budget.
 
-1. **`time`**: the virtual timestamp in milliseconds when the event triggers.
-2. **`seq`**: a monotonic insertion counter.
+```ts
+import { Simulator } from "@sx4im/chronos";
 
-`seq` breaks ties when multiple events share the same virtual timestamp. Events scheduled for the same millisecond execute in insertion order. The pop sequence is determined entirely by scheduling history.
+const sim = new Simulator({ seed: 7n, nodes: 1 });
+const env = sim.nodes[0]!.env;
+const log: string[] = [];
+env.setTimeout(() => { log.push("first"); }, 10);
+env.setTimeout(() => { log.push("second"); }, 10);
+await sim.run();
+// log equals ["first", "second"] and env.now() equals 10
+```
 
 ## Step loop execution
 
-```
-while (queue not empty and steps < maxSteps):
-  event = pop min (time, seq)
-  clock.advanceTo(event.time)
-  run event.callback
-  await microtask barrier
-  run per-step hooks
-```
-
-System properties resulting from this loop:
-
-- **Virtual time jumps**: sleeping for `1_000_000_000` ms schedules a wake event for that timestamp. The clock advances instantly without waiting for real time.
-- **Monotonic clock**: virtual time never moves backward.
+1. Pick the earliest live event and advance the virtual clock to its deadline.
+2. Expire old partitions and apply any configured [chaos](/concepts/network#the-chaos-engine).
+3. Run the callback unless a crash just canceled it.
+4. Let promise continuations run and surface failures from returned handlers.
+5. Evaluate registered safety checks, then continue with the next event.
 
 ## The microtask barrier
 
-When an event callback resolves a promise, V8 queues microtasks. The scheduler pauses execution until V8 completes the microtask queue, using `setImmediate` as a boundary marker:
+Chronos uses Node’s native promise queue. A `setImmediate` barrier in the scheduler lets V8 drain queued microtasks. This is a scheduling boundary. Its real duration never becomes simulated time.
 
-```ts
-export function drainMicrotasks(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-```
+Return promises from timer and message handlers. The scheduler tracks them without waiting for an entire handler to complete before dispatching the next step. Otherwise a handler awaiting a future virtual wake could block that very wake. Detached promises and real I/O remain outside this guarantee.
 
-`setImmediate` executes after V8 empties the microtask queue. When the next scheduler event pops, pending promises have resolved.
+## Virtual sleep
 
-## `await env.sleep(ms)` implementation
-
-```ts
-sleep(ms) {
-  return new Promise((resolve) => {
-    scheduler.schedule(clock.now() + ms, resolve, { kind: "wake", nodeId });
-  });
-}
-```
-
-The promise `resolve` function serves as the event callback. When virtual time reaches `now + ms`, the event pops, resolves the promise, and allows the async continuation to proceed.
-
-`env.setTimeout(cb, ms)` uses the same scheduling path with a cancellation handle.
-
-## Event trace logs
-
-Events retain metadata (`timer`, `wake`, `send`, `deliver`, `crash`, `restart`, `partition`, `invariant-violation`). `TraceLogger` appends an entry as each event executes, recording event order for replay validation.
+`env.sleep(ms)` resolves when a scheduled wake runs. A crash can cancel that wake. An empty event queue does not imply every promise in application code has resolved. See the [async example](/guide/di#async-and-await).
 
 ## Step limits
 
-`maxSteps` bounds simulation runs (default: 10,000,000 steps). Reaching `maxSteps` before the event queue settles returns a step limit result rather than an invariant violation.
+`await sim.settle()` drains a phase and returns `{ completed, steps }`. It runs chaos and safety checks. A failed safety check throws `InvariantViolated`. Use this operation when the test still needs to schedule another phase.
+
+`await sim.run()` drains the queue and returns `ok`, `violation` or `timeout`. A completed run also checks liveness. A timeout includes the number of steps and pending events. The default budget is 100,000 steps per drain. An intentionally bounded safety test can still be useful, but a timeout cannot establish liveness.
+
+## Event trace logs
+
+The event trace records network activity, faults and violations. It does not serialize every private timer, promise or local variable. Its sequence numbers order recorded events. Use the scenario code to understand which timer or callback caused a send.

@@ -1,45 +1,43 @@
+---
+title: Deterministic simulation testing in Node.js
+description: Learn what a Chronos seed controls, why the same race can replay, and which Node.js APIs still introduce uncontrolled time, randomness or I/O.
+---
+
 # The determinism model
 
-Chronos builds on a property of JavaScript engines:
-
-> V8 execution is deterministic given identical inputs. Nondeterminism enters Node programs through external entropy sources.
-
-Entropy enters through four paths:
-
-1. **The wall clock**: `Date.now()`, `performance.now()`, and `process.hrtime()`.
-2. **OS scheduling**: thread scheduling, event-loop wakeups, and timer coalescing.
-3. **I/O completion order**: network and file system callbacks arriving out of order.
-4. **Unseeded randomness**: `Math.random()` and `crypto.getRandomValues()`.
-
-Chronos replaces all four sources:
-
-| Source | Chronos implementation |
-| --- | --- |
-| Wall clock | **`VirtualClock`**: advances when the scheduler processes an event |
-| OS scheduling | **Single thread and event queue**: serializes execution on a min-heap ordered by `(time, seq)` |
-| I/O completion order | **Simulated network**: schedules message deliveries through the same heap using the PRNG |
-| Unseeded randomness | **Seeded PRNG**: xoshiro256** initialized by SplitMix64 |
-
-The simulation relies on one source of entropy (the seeded PRNG) and one source of time (the virtual clock). Execution is a pure function of the seed and configuration, allowing a capsule containing `{ seed, config }` to reproduce a run bit for bit.
+Deterministic simulation testing (DST) runs several logical nodes in a controlled event loop. A seed determines the sequence of random choices. A virtual clock determines when events run. Chronos can repeat a failure when the scenario, inputs, configuration, code and runtime behavior stay the same.
 
 ## Finding edge-case failures
 
-In production, rare network conditions occur infrequently and prove difficult to reproduce. In simulation, network timing depends on the seeded PRNG, making seed sweeps a search across execution orderings:
+Suppose a client retries after 15 ms. An 8 ms outbound request followed by a 9 ms receipt makes the retry leave 2 ms before the receipt arrives. A single ordinary test might never see that ordering. A seed sweep samples many orderings. [Seed 42 in the demo](/guide/quickstart) gives you this particular one.
 
-```ts
-simTest("safety holds", { seeds: 10_000, nodes: 5, chaos: { /* ... */ } }, body);
-```
-
-Ten thousand seeds execute ten thousand distinct, reproducible scenarios under packet drops, duplicates, partitions, and crashes. When a seed violates an invariant, Chronos generates a capsule that reproduces the failure until resolved.
+The PRNG uses xoshiro256** with SplitMix64 seeding. Its top 53 bits supply floating-point samples. Application randomness, delivery timing and chaos all draw from the same generator. Adding an extra random call can change every later choice. Keep the original code and settings when verifying a historical capsule.
 
 ## System boundaries
 
-- Chronos does not reimplement Promises or native microtasks. V8 drains microtasks between scheduler steps.
-- Chronos does not intercept system calls at the OS kernel boundary. It uses dependency injection via `SimEnv`.
-- Chronos does not simulate CPU execution time. Virtual time advances between events rather than during synchronous code execution.
+| Dependency | Inside a simulation |
+| --- | --- |
+| Clock and deadlines | `env.now()` |
+| Jitter and sample choices | `env.random()` |
+| Request identifiers | `env.uuid()` |
+| Timer or sleep | `env.setTimeout(fn, ms)` or `env.sleep(ms)` |
+| Requests and replies | `env.net.send` and `env.net.onReceive` |
+| Storage or external services | A deterministic in-memory model you provide |
+
+Keep file reads, real network I/O, workers, host locale and environment-dependent decisions outside the simulation. Pass their values in explicitly. Chronos does not virtualize a database, a Node process or a kernel.
+
+## Strict guards
+
+The Vitest adapter and scenario engine temporarily install process-wide guards. The standalone `Simulator` requires explicit injection and installs no guards by itself.
+
+- `CHRONOS_STRICT=route` redirects supported clock, randomness, timeout and immediate globals to the simulation. This is the engine default.
+- `CHRONOS_STRICT=throw` rejects global clock and random reads, `setImmediate` and intervals. Timeouts are still routed.
+- `CHRONOS_STRICT=off` leaves the globals alone.
+
+Intervals are rejected while guards are active. Model recurring work with a bounded sequence of virtual timeouts. Captured functions, direct Node timer imports, crypto and I/O can bypass global guards. Use [dependency injection](/guide/di) and audit dependencies. Run guarded scenarios serially within a process.
 
 ## Background and testing
 
-This pattern follows the simulation testing approach used by FoundationDB, TigerBeetle, and Turmoil.
+A passing sweep covers the schedules it exercised. It does not prove correctness for every possible execution. Use targeted tests for known edge cases, broader sweeps to look for unexpected ones, and integration tests for the production adapters.
 
-The repository verifies determinism with dedicated tests in `packages/core/test/determinism.test.ts`. Tests run multi-node scenarios twice per seed and assert bit-for-bit event trace equality.
+For background, see [FoundationDB’s simulation documentation](https://apple.github.io/foundationdb/testing.html) and [TigerBeetle’s testing guide](https://docs.tigerbeetle.com/concepts/safety/).

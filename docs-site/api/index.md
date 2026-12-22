@@ -1,151 +1,107 @@
-# API reference
+---
+title: TypeScript API reference
+description: Choose the right Chronos entry point, configure a simulation, run Vitest invariants, and read or verify deterministic failure capsules with the Node.js engine.
+---
 
-Package reference for Chronos modules. All packages target ESM on Node 20 or later.
+# TypeScript API reference
 
-## `@sx4im/chronos-vitest`
+[Install one package](/guide/quickstart#install) and import the entry points you need. Chronos ships ESM and TypeScript declarations. The CLI and standalone engine work without Vitest.
 
-Vitest integration helpers for test suites.
-
-### `simTest(name, opts, body)`
-
-Registers a Vitest test that runs `body` across seeds and reports invariant violations with a seed and capsule path.
-
-```ts
-simTest(name: string, opts: SimTestOptions, body: (sim: Simulator) => void | Promise<void>)
-
-interface SimTestOptions {
-  seeds: number | bigint[];       // integer count [0..n-1] or explicit seed array
-  nodes: number | string[];
-  network?: Partial<NetworkConfig>;
-  chaos?: ChaosConfig;
-  netFactory?: NetworkFactory;    // injects SimNetwork from @sx4im/chronos-net for drop and duplicate faults
-  maxSteps?: number;
-  chronosDir?: string;            // capsule output directory (default: ".chronos")
-}
-```
-
-The `CHRONOS_SEED` environment variable overrides `seeds` with a single seed value.
-
-### `expectInvariant(name, predicate)`
-
-Evaluates properties within a simulation body:
-
-- **Sync predicate (`() => boolean`)**: checked immediately; throws `InvariantViolated` on `false`.
-- **Safety predicate (`(world) => boolean`)**: registered as a safety invariant, evaluated after every scheduler step.
-
-### `replayTest(capsulePath, body?)`
-
-Registers a Vitest test that replays a saved capsule file. When passed a scenario `body`, it asserts that the invariant violation recurs with a bit-identical trace.
-
-### Engine utilities (`@sx4im/chronos-vitest/engine`)
-
-Programmatic execution functions used by CLI tools:
-
-```ts
-runSimTest(opts, body): Promise<ScenarioOutcome>   // seed sweep and capsule creation
-replayCapsule(path, body?, netFactory?)            // returns { reproduced, violation?, trace }
-shrinkCapsule(path, body, options?)                // returns ShrinkResult
-executeScenario(sim, body)                         // single execution run with guards
-resolveSeeds(opts): bigint[]
-```
-
-## `@sx4im/chronos-core`
-
-Core execution primitives without external runtime dependencies:
-
-| Export | Description |
+| Import | Use it for |
 | --- | --- |
-| `Simulator` | Manages nodes, network, chaos, invariants, and tracing for a run |
-| `Rng` | xoshiro256** PRNG initialized by SplitMix64 |
-| `VirtualClock` | Monotonic virtual clock driven by the scheduler |
-| `Scheduler` | Event min-heap ordered by `(time, seq)` |
-| `MinHeap` | Underlying binary min-heap data structure |
-| `createEnv` / `SimEnv` | Injected environment interface provided to node code |
-| `BasicNetwork` | Default network handling latency, partitions, and crashes |
-| `PartitionManager` | Tracks network partition groups and heal timestamps |
-| `installGuards` | Strict mode global guards (`route` or `throw`) with `restore()` |
-| `TraceLogger` / `Trace` / `TraceEvent` | Event log recording and serializing primitives |
-| `Invariant` / `InvariantViolated` / `checkInvariant` | Invariant definition contracts |
-| `CHRONOS_VERSION` | Version string written into capsule outputs |
+| `@sx4im/chronos` | `Simulator`, `SimEnv`, `simNetwork`, `SimNetwork` and core primitives |
+| `@sx4im/chronos/vitest` | `simTest`, `expectInvariant`, `replayTest` and `assertReplay` |
+| `@sx4im/chronos/engine` | Run scenarios, read capsules and verify traces in Node.js |
+| `@sx4im/chronos/real` | `RealEnv` and the `RealTransport` interface |
+| `@sx4im/chronos/trace` | `TraceLogger`, `Trace` and `TraceEvent` |
+| `@sx4im/chronos/core` | The dependency-free simulator primitives |
+| `@sx4im/chronos/net` | Fault-injecting network implementation and types |
 
-### `Simulator` methods
+## Simulator
 
 ```ts
-const sim = new Simulator({ seed, nodes, network?, chaos?, netFactory?, maxSteps? });
+import { Simulator, simNetwork } from "@sx4im/chronos";
 
-sim.nodes            // [{ id, env }] array of node instances
-sim.addInvariant({ name, kind: "safety" | "liveness", check })
-await sim.run()      // executes until queue drains, an invariant fails, or maxSteps is reached
-await sim.settle()   // drains pending events within a sim body
-sim.scheduler        // provides access to the event queue
-sim.trace            // provides access to TraceLogger
-sim.crash(id) / sim.restart(id) / sim.partition(groups, ms)  // manual fault triggers
+const sim = new Simulator({
+  seed: 42n,
+  nodes: ["client", "server"],
+  netFactory: simNetwork,
+  network: { minLatency: 2, maxLatency: 8, dupProb: 0.1 },
+});
+
+let replies = 0;
+sim.nodes[0]!.env.net.onReceive(() => { replies++; });
+sim.nodes[1]!.env.net.send("client", "ok");
+sim.addInvariant({
+  name: "at most two deliveries",
+  kind: "safety",
+  check: () => replies <= 2,
+});
+
+const result = await sim.run();
+console.log(result.status, result.trace.events);
 ```
 
-### Production adapter (`@sx4im/chronos-core/real`)
+A seed is a `bigint` or a number. Prefer a `bigint` for exact integer inputs. Specify `nodes` as a positive count or an ordered list of unique IDs. The default `BasicNetwork` models latency and connectivity. Pass `netFactory: simNetwork` to enable drops and duplicates. See [network options and chaos](/concepts/network).
 
-Provides `RealEnv` implementing `SimEnv` using `Date.now()`, `Math.random()`, native timers, and real socket transports.
+| Member | Behavior |
+| --- | --- |
+| `sim.nodes` | Ordered nodes, each with an `id` and injected `env` |
+| `sim.getWorld()` | Current virtual time, node IDs and crashed nodes |
+| `sim.addInvariant({ name, kind, check })` | Register a synchronous property. Return false or throw to signal failure. |
+| `await sim.settle()` | Drain an intermediate phase with chaos and safety checks. A violation throws `InvariantViolated`. Check the result for a step limit. |
+| `await sim.run({ maxSteps })` | Finish execution. Returns `ok`, `violation` or `timeout` as `status` along with the trace. |
+| `sim.crash(id)` and `sim.restart(id)` | Change node availability |
+| `sim.partition(groups, durationMs)` and `sim.heal()` | Split connectivity or remove the split |
+| `sim.configSnapshot()` | Effective network and chaos settings |
 
-## `@sx4im/chronos-net`
+Safety checks run after each executed step. Liveness checks run only after the final queue drains. A bounded run can finish with pending work. Treat a timeout as incomplete evidence for liveness.
 
-```ts
-new SimNetwork({ ...ctx, config: NetworkConfig });
-```
+## SimEnv and RealEnv
 
-Fault-injecting network implementation supporting `minLatency`, `maxLatency`, `dropProb`, `dupProb`, network partitions, and node crashes.
+Application code receives a `SimEnv`. It supplies `nodeId`, `now()`, `random()`, `uuid()`, `sleep(ms)`, `setTimeout(fn, ms)`, `net.send(to, message)` and `net.onReceive(handler)`. Cancel a scheduled callback with the returned handle’s `cancel()` method. Simulation UUIDs come from the seeded generator.
 
-## `@sx4im/chronos-cli`
+In production, construct `new RealEnv({ nodeId, transport })` from `@sx4im/chronos/real`. You provide a transport with `send` and `onReceive`. See [dependency injection](/guide/di) and [virtual time](/concepts/scheduler).
 
-The `chronos` command-line binary. See [The CLI](/guide/cli) for command documentation.
+## Vitest
 
-## Data schemas
+### simTest(name, options, body)
 
-Capsule and trace JSON schemas:
+Run the scenario once per seed with a fresh simulator. The body receives that simulator. Chronos flushes its remaining events after the body returns. Keep mutable test state inside the body.
 
-```ts
-interface FailureCapsule {
-  chronosVersion: string;
-  seed: string;
-  nodes: string[];
-  config: { network: NetworkConfig; chaos: Required<ChaosConfig> };
-  maxSteps: number;
-  invariant: { name: string; detail: string };
-  trace: Trace;
-}
+| Option | Meaning |
+| --- | --- |
+| `seeds` | A positive count for seeds 0 through count minus one, or an explicit `bigint[]` |
+| `nodes` | A count or list of node IDs |
+| `network`, `netFactory`, `chaos` | Optional [fault settings](/concepts/network) |
+| `maxSteps` | Optional limit on scheduler steps |
+| `chronosDir` | Optional output directory. Defaults to `CHRONOS_DIR` or `.chronos`. |
 
-type TraceEvent =
-  | { kind: "timer"; t: number; seq: number; nodeId?: string }
-  | { kind: "wake"; t: number; seq: number; nodeId: string }
-  | {
-      kind: "send";
-      t: number;
-      seq: number;
-      from: string;
-      to: string;
-      summary: string;
-    }
-  | {
-      kind: "deliver";
-      t: number;
-      seq: number;
-      from: string;
-      to: string;
-      summary: string;
-    }
-  | { kind: "crash"; t: number; seq: number; nodeId: string }
-  | { kind: "restart"; t: number; seq: number; nodeId: string }
-  | {
-      kind: "partition";
-      t: number;
-      seq: number;
-      groups: string[][];
-      healAt: number;
-    }
-  | {
-      kind: "invariant-violation";
-      t: number;
-      seq: number;
-      name: string;
-      detail: string;
-    };
-```
+Use `CHRONOS_SEED` to select one seed, or `CHRONOS_MAX_SEEDS` to cap a sweep. `simTest.only` and `simTest.skip` work like their Vitest counterparts. The default global guards affect the process. Run simulations serially in a given process. See [what Chronos controls](/concepts/determinism).
+
+### expectInvariant(name, predicate)
+
+Inside a scenario, a zero-argument predicate checks the current state immediately. A predicate declaring a world parameter registers a safety check. If there are no pending events it also runs immediately. Both forms must be synchronous. Use `sim.addInvariant` to specify the kind explicitly.
+
+### replayTest(path, body?, netFactory?)
+
+Register a Vitest case. Passing the original body verifies the recorded violation and event sequence. Without a body the test only validates the recording. For an assertion inside an existing test, await `assertReplay` with the same arguments.
+
+## Standalone engine
+
+| Function | Result |
+| --- | --- |
+| `resolveSeeds(options)` | The effective seed list after overrides |
+| `buildSimulator(options, seed)` | A configured simulator for one seed |
+| `await executeScenario(sim, body)` | Run a guarded scenario and report a violation or timeout |
+| `await runSimTest(options, body)` | Sweep seeds, stopping at the first invariant failure and saving a capsule |
+| `await readCapsule(path)` | Read and validate a local failure capsule |
+| `parseCapsule(json)` and `validateCapsule(value)` | Validate JSON text or an already parsed value |
+| `await replayCapsule(source, body, netFactory?)` | Compare a path or parsed capsule with a fresh run |
+| `await shrinkCapsule(path, body, options?)` | Try a bounded reduction and report runs, steps and any output path |
+
+## Failure capsules
+
+A `FailureCapsule` holds `chronosVersion`, a decimal `seed` string, `nodes`, `config`, `maxSteps`, the failed `invariant` and a `trace`. Trace events carry a virtual millisecond `t` and order `seq`. Message events summarize payloads. The recording can contain private data.
+
+[Read a real capsule](/retry-42.json), [verify it with the original code](/guide/replay), or use the [CLI reference](/guide/cli).

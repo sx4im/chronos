@@ -1,99 +1,74 @@
+---
+title: Replay a failing seed and inspect a Chronos capsule
+description: Save a reproducible Node.js test failure, verify the original event sequence, compare two traces and shrink a fault configuration.
+---
+
 # Replay and failure capsules
 
-When a `simTest` sweep identifies a violating seed, Chronos outputs a failure capsule and logs the exact seed and file path. The capsule acts as an immutable reproduction artifact for sharing, issue tracking, and automated CI regression checks.
+Chronos records enough information to configure a run. You supply the program that ran. Keep the source revision and lockfile alongside important failures.
+
+## Try a known failure
+
+Save the [seed 42 capsule](/retry-42.json) and the [retry scenario](/retry.mjs) in your project as `retry-42.json` and `retry.mjs`. Review the module before running it. These are the inputs to the [homepage example](/).
+
+```sh
+npx chronos replay retry-42.json
+npx chronos replay retry-42.json retry.mjs --json
+npx chronos open retry-42.json
+```
+
+The first command reads a summary. The second runs the supplied code and should return `attempted: true` and `reproduced: true`. The last starts the Inspector locally. You can also <a href="/inspector/?capsule=/retry-42.json" target="_self">open this recording in your browser</a>.
 
 ## Capsule structure
 
-A capsule file is JSON containing the seed, network configuration, invariant failure details, and the event trace:
+When a `simTest` invariant fails, the adapter writes `.chronos/failures/<seed>.json`. The file contains the framework version, decimal seed string, ordered node IDs, network and chaos settings, step limit, failed invariant and trace. The trace records selected events and summarized messages. It contains neither application source nor arbitrary snapshots of your process.
 
-```jsonc
-{
-  "chronosVersion": "0.1.5",
-  "seed": "42",
-  "nodes": ["0", "1", "2"],
-  "config": {
-    "network": {
-      "minLatency": 1,
-      "maxLatency": 10,
-      "dropProb": 0.15,
-      "dupProb": 0.15,
-    },
-    "chaos": {
-      "partitionProb": 0.02,
-      "crashProb": 0.02,
-      "restartProb": 0.05,
-      "maxPartitionMs": 50,
-      "maxCrashFraction": 0.34,
-    },
-  },
-  "maxSteps": 10000,
-  "invariant": { "name": "all counts equal", "detail": "n0=4 n1=5 n2=4" },
-  "trace": {
-    "seed": "42",
-    "nodes": ["0", "1", "2"],
-    "events": [/* … */],
-    "result": "violation",
-  },
-}
-```
-
-Capsules are saved in `.chronos/failures/<seed>.json` by default. File writes are atomic, preventing partial outputs on process termination.
-
-::: warning Capsule validation
-Capsules loaded from external sources pass through strict schema validation for bounds, types, and ranges before the simulator initializes.
-:::
+Copy a failure to a fixture path before rerunning the same seed. Another failure can overwrite the generated file. Review names, summaries and error text for sensitive data before sharing it.
 
 ## Replay workflows
 
-### Command line interface
+| Goal | How to do it |
+| --- | --- |
+| Re-run a Vitest case | `CHRONOS_SEED=42 npx vitest run retry.test.ts` |
+| Read a recording | `npx chronos trace retry-42.json` |
+| Verify the original failure | `npx chronos replay retry-42.json retry.mjs` |
+| Find the first different event | `npx chronos diff before.json after.json` |
 
-```bash
-# Rebuild and run from seed and configuration
-npx chronos replay .chronos/failures/42.json
+For a verified replay the seed, node order, effective configuration, invariant name and detail, result, and ordered trace events must match. JSON object key order is immaterial. If the original scenario injected a network, supply the same `netFactory`. Different code or versions can change how the seed is consumed.
 
-# Pass the scenario file to verify matching trace output
-npx chronos replay .chronos/failures/42.json ./scenario.ts
+After fixing the bug, the old replay may exit 1 with `reproduced: false`. Check `replay.result`. An `ok` result means the new run completed without the recorded violation. A timeout or a different violation needs investigation.
+
+## Regression test in Vitest
+
+To establish that a historical scenario still reproduces a known failure, import the original function from a trusted module.
+
+```js
+import { replayTest } from "@sx4im/chronos/vitest";
+import { body } from "./retry.mjs";
+
+replayTest("./retry-42.json", body);
 ```
 
-### Regression test in Vitest
+With a fault network, pass `netFactory` as the third argument. Without a body, `replayTest(path)` only checks the saved violation. For a bug you fixed, keep a passing `simTest` on the failing seed, then cover more seeds.
 
-```ts
-import { replayTest } from "@sx4im/chronos-vitest";
-import { body } from "./scenario.js";
+## Programmatic API
 
-// Fails if the run does not reproduce the exact invariant failure
-replayTest("test/fixtures/capsules/counter-42.json", body);
-```
+Use the engine entry point outside Vitest.
 
-### Programmatic API
+```js
+import { replayCapsule } from "@sx4im/chronos/engine";
+import { body } from "./retry.mjs";
 
-```ts
-import { replayCapsule } from "@sx4im/chronos-vitest";
-
-const r = await replayCapsule(capsulePath, body, netFactory);
-// r.reproduced === true when the violation and trace match
-```
-
-## Overriding seeds with `CHRONOS_SEED`
-
-To run a specific seed locally without modifying test files:
-
-```bash
-CHRONOS_SEED=8273461 npx vitest run -t "counter never loses increments"
+const result = await replayCapsule("./retry-42.json", body);
+console.log(result.reproduced, result.trace.result);
 ```
 
 ## Shrinking failure capsules
 
-`chronos shrink` reduces complex chaos configurations to minimal reproduction cases:
-
-```bash
-npx chronos shrink .chronos/failures/42.json ./scenario.ts
+```sh
+npx chronos shrink retry-42.json retry.mjs
 ```
 
-The shrinker reduces partition, crash, and restart probabilities toward zero while performing a binary search for the smallest `maxSteps` threshold that still reproduces the failure. It writes the result to `<seed>.shrunk.json` without modifying the original file.
+The shrinker first checks baseline reproduction. It tries lower partition, crash and restart probabilities and a smaller step limit. It keeps the seed and targets the same invariant. This is a bounded search, with no guarantee of a global minimum.
 
-Key behavior:
-
-- Candidates are accepted only if the identical named invariant fails.
-- `dropProb` and `dupProb` configured inside `netFactory` closures remain unchanged.
-- Shrinking operations are fully deterministic.
+A successful reduction writes a sibling `<seed>.shrunk.json`. The default limits are 100 runs, 1,000,000 total steps and a 30-second cooperative deadline. Nothing is written on cancellation. Synchronous code that never yields cannot be interrupted by these limits.

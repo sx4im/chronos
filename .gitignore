@@ -8,3 +8,6 @@ config.js
 
 coverage/
 graft/
+.seo-cache/
+.chronos/failures/
+docs-site/.vitepress/cache/

@@ -1,0 +1,201 @@
+.chronos-home {
+  width: min(1100px, 100% - clamp(40px, 10vw, 140px));
+  margin: 0 auto;
+  --row-gap: clamp(44px, 6vw, 80px);
+}
+
+.chronos-home section {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 1.06fr);
+  align-items: center;
+  column-gap: clamp(44px, 6.2vw, 96px);
+  row-gap: 32px;
+  padding: var(--row-gap) 0;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.chronos-home .introduction {
+  padding-top: clamp(56px, 7vw, 96px);
+  padding-bottom: clamp(64px, 8vw, 108px);
+}
+
+.chronos-home :is(h1, h2) {
+  font-family: var(--display);
+  font-weight: 500;
+  color: var(--vp-c-text-1);
+  text-wrap: balance;
+}
+.chronos-home h1 {
+  font-size: clamp(3.25rem, 6vw, 5.05rem);
+  line-height: 1.01;
+  letter-spacing: -0.04em;
+}
+.chronos-home h2 {
+  font-size: clamp(2.05rem, 3.2vw, 2.85rem);
+  line-height: 1.14;
+  letter-spacing: -0.035em;
+}
+.chronos-home .commands h3 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+.chronos-home :is(.opening, .try-it) p {
+  max-width: 48ch;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--vp-c-text-2);
+  text-wrap: pretty;
+  margin: 14px 0 0;
+}
+.chronos-home .opening p {
+  margin-top: 22px;
+  font-size: clamp(1.04rem, 1.35vw, 1.18rem);
+  max-width: 42ch;
+}
+.chronos-home .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+}
+.chronos-home :is(.actions a, .inline-link) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 550;
+  min-height: 46px;
+  white-space: nowrap;
+}
+.chronos-home .actions a {
+  background: var(--vp-c-bg-elv);
+  padding: 9px 18px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 6px;
+}
+.chronos-home .actions .start {
+  color: var(--vp-c-bg);
+  background: var(--vp-c-text-1);
+  border-color: var(--vp-c-text-1);
+}
+.chronos-home .inline-link {
+  margin-top: 14px;
+  color: var(--vp-c-brand-1);
+}
+.chronos-home .commands {
+  font-size: 14px;
+}
+.chronos-home .commands div[class*="language-"] {
+  margin: 20px 0 16px;
+}
+
+.chronos-home .topics {
+  padding-bottom: 0;
+  border: 0;
+  grid-template-columns: minmax(0, 0.58fr) minmax(0, 1.42fr);
+  align-items: start;
+}
+.chronos-home .topics a {
+  display: grid;
+  align-items: baseline;
+  gap: 8px 16px;
+  grid-template-columns: 10rem 1fr auto;
+  padding: 20px 0;
+}
+.chronos-home .topics a:first-child {
+  padding-top: 5px;
+}
+.chronos-home .topics a + a {
+  border-top: 1px solid var(--vp-c-divider);
+}
+.chronos-home .topics strong {
+  font-size: 15px;
+  font-weight: 570;
+}
+.chronos-home .topics a span {
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+}
+.chronos-home [class^="vpi-"] {
+  align-self: center;
+  font-size: 17px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chronos-home :is(.actions a, button) {
+    transition:
+      transform 140ms var(--press),
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+  .chronos-home .actions a:hover {
+    border-color: var(--vp-c-text-1);
+    background: var(--vp-c-bg-soft);
+  }
+  .chronos-home .actions .start:hover {
+    background: var(--vp-c-text-2);
+  }
+  .chronos-home :is(.actions a, button:enabled):active {
+    transform: scale(0.98);
+  }
+  .chronos-home .topics a:hover {
+    color: var(--vp-c-brand-1);
+  }
+  .chronos-home .inline-link:hover {
+    text-decoration: underline;
+  }
+}
+
+@media (max-width: 960px) {
+  .chronos-home .topics {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 840px) {
+  .chronos-home {
+    width: min(580px, 100% - 48px);
+  }
+  .chronos-home section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chronos-home .introduction {
+    padding: 48px 0;
+    gap: 40px;
+  }
+  .chronos-home h1 {
+    font-size: clamp(3rem, 10.8vw, 4rem);
+  }
+  .chronos-home .opening p {
+    margin-top: 16px;
+  }
+  .chronos-home .actions {
+    margin-top: 24px;
+  }
+}
+@media (max-width: 600px) {
+  .chronos-home .topics a {
+    grid-template-columns: 1fr auto;
+    gap: 3px 16px;
+    padding: 16px 0;
+  }
+  .chronos-home .topics a span {
+    grid-row: 2;
+  }
+  .chronos-home .topics i {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+@media (max-width: 400px) {
+  .chronos-home {
+    width: calc(100% - 36px);
+  }
+  .chronos-home .actions {
+    gap: 8px;
+  }
+  .chronos-home .actions a {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+}

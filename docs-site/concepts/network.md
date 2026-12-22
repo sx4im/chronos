@@ -1,82 +1,66 @@
+---
+title: Simulate latency, loss, duplicate messages and partitions
+description: Configure the Chronos network factory and test distributed TypeScript services with reproducible packet loss, duplicates, partitions, crashes and restarts.
+---
+
 # Simulated network and chaos
 
-`@sx4im/chronos-net` provides a simulated network that models latency, packet drops, message duplication, network partitions, and node crashes.
+A send schedules work on the virtual clock. There are no real sockets. Both the default network and the fault-injecting network honor partitions and crashed receivers.
 
 ## Message delivery scheduling
 
-Calling `env.net.send(to, payload)` performs two operations:
+The default `BasicNetwork` samples a latency between 1 and 50 ms, inclusive. Set equal bounds for a fixed delay. Payloads are cloned to keep nodes from sharing mutable message objects. Use structured-cloneable data.
 
-1. Draws latency from the seeded PRNG: `latency` in `[minLatency, maxLatency]`.
-2. Schedules a `deliver` event at `now + latency` on the event min-heap.
+A message can be blocked by an existing partition or a down destination when sent. Delivery checks the destination and partition again. Links that split in transit can therefore lose a previously scheduled message. A trace describes observable events, not every discarded attempt.
 
-Message reordering occurs when two messages draw different latency values, allowing the second message to arrive before the first. Execution remains deterministic because latency values derive from the seeded PRNG.
+## Fault injection with SimNetwork
 
-## Fault injection: `SimNetwork`
-
-`SimNetwork` evaluates fault parameters per message:
-
-| Fault | Configuration option | Behavior |
-| --- | --- | --- |
-| **Drop** | `dropProb` | Records a `dropped` event and skips delivery |
-| **Duplicate** | `dupProb` | Schedules an additional `deliver` event with an independent latency value |
-| **Partition** | via `PartitionManager` | Swallows messages sent across an active partition boundary |
-| **Crash** | via chaos engine | Drops messages directed to crashed nodes at send and delivery time |
-
-Example configuration:
+Set `netFactory: simNetwork` to enable `dropProb` and `dupProb`. Setting those numbers alone does not enable fault injection on the basic network.
 
 ```ts
-import { SimNetwork } from "@sx4im/chronos-net";
+import { Simulator, simNetwork } from "@sx4im/chronos";
 
-simTest(
-  "handles network faults",
-  {
-    seeds: 1000,
-    nodes: 3,
-    netFactory: (ctx) =>
-      new SimNetwork({
-        ...ctx,
-        config: {
-          minLatency: 1,
-          maxLatency: 50,
-          dropProb: 0.05,
-          dupProb: 0.05,
-        },
-      }),
-  },
-  body
-);
+const sim = new Simulator({
+  seed: 5n,
+  nodes: ["a", "b"],
+  netFactory: simNetwork,
+  network: { minLatency: 1, maxLatency: 10, dupProb: 1 },
+});
+
+const received: unknown[] = [];
+sim.nodes[1]!.env.net.onReceive((_from, payload) => {
+  received.push(payload);
+});
+sim.nodes[0]!.env.net.send("b", "ping");
+const result = await sim.run();
+// result.status is "ok" and received contains two copies of "ping"
 ```
 
-When `netFactory` is omitted, `@sx4im/chronos-core` uses `BasicNetwork`. `BasicNetwork` handles partitions, crashes, and deterministic latency without requiring external dependencies, but does not inject packet drops or duplicates.
+A drop decision happens first. A surviving message can get an independently scheduled duplicate. Varying delays can reorder deliveries. The same configuration works with `simTest` and a CLI scenario that exports `netFactory`.
 
 ## The chaos engine
 
-The chaos engine runs as a per-step hook inside the simulator:
+The simulator considers these choices at each live step during `run()` and `settle()`. All three probabilities default to 0.
+
+| Option | Effect |
+| --- | --- |
+| `partitionProb` | Split the live nodes into two groups when at least two are available. |
+| `crashProb` | Crash a live node if that keeps the number down within the configured bound. |
+| `restartProb` | Bring one crashed node back when available. |
+| `maxPartitionMs` | Default partition duration, 200 virtual ms. |
+| `maxCrashFraction` | Fraction of nodes allowed down through automatic crashes, 0.5 by default. |
+
+## Targeted faults
 
 ```ts
-simTest(
-  "handles cluster chaos",
-  {
-    seeds: 1000,
-    nodes: 5,
-    chaos: {
-      partitionProb: 0.02, // probability per step to start a partition
-      crashProb: 0.02, // probability per step to crash a node
-      restartProb: 0.05, // probability per step to restart a crashed node
-      maxPartitionMs: 100, // maximum partition duration
-      maxCrashFraction: 0.5, // maximum fraction of nodes allowed to crash simultaneously
-    },
-  },
-  body
-);
+sim.partition([["a"], ["b"]], 50);
+sim.crash("b");
+sim.restart("b");
+sim.heal();
 ```
 
-- **Partitions**: isolates nodes into non-communicating sets for a virtual time window.
-- **Crashes**: stops timers and drops incoming messages for a target node. `maxCrashFraction` prevents total cluster failure.
-- **Restarts**: restores a crashed node to active state.
-
-Chaos actions emit trace events (`partition`, `crash`, `restart`), recorded in the event trace for replay and inspection.
+A crash cancels pending work owned by the node. Restart changes availability. Your scenario must model any loss of volatile state, reconstruction from storage, or re-registration of background work. Healing a partition does not automatically resend lost messages.
 
 ## Deterministic execution
 
-Latency calculations, drop decisions, duplication decisions, partition timing, and node crash selections derive from the PRNG. Runs containing network faults replay identically given the same seed and configuration.
+For convergence, distinguish the period with faults from recovery. Use a finite workload, let the fault phase run, then model recovery explicitly. The [CRDT and gossip examples](/examples) show how to test the final state without assuming that a dropped update will eventually arrive on its own.

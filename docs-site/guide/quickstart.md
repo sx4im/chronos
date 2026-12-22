@@ -1,133 +1,121 @@
-# 15-minute quickstart
+---
+title: Quickstart with Node.js, TypeScript and Vitest
+description: Install Chronos, reproduce a duplicate request at seed 42, inspect the event sequence, then fix the retry bug and test 1,000 schedules with Vitest.
+---
 
-Chronos runs concurrent or distributed code on a single controlled thread with virtual time, seeded randomness, and a simulated network. Any race condition reproduces consistently from a single integer seed.
+# Reproduce a retry bug in Vitest
 
-This guide covers setup and reproducing your first failure.
+A client gives the store 15 ms to confirm an order. If the receipt is late, the client tries again. Can that create two orders?
 
-## 1. Install
+<a href="/inspector/?capsule=/retry-42.json" target="_self">Open the recorded failure in the Inspector</a> to explore it without installing anything. Choose **Sequence** to see the retry cross the receipt.
 
-```bash
-pnpm add -D @sx4im/chronos-core @sx4im/chronos-net @sx4im/chronos-vitest @sx4im/chronos-cli
+## Install
+
+Chronos 0.4 ships the simulator, fault network, Vitest adapter, CLI, Inspector and MCP server in one package, `@sx4im/chronos`. Install the [release artifact](https://github.com/sx4im/chronos/releases/tag/v0.4.0) in an empty Node.js project. Use a current Node.js LTS release and an ESM test file.
+
+```sh
+npm init -y
+npm install -D https://github.com/sx4im/chronos/releases/download/v0.4.0/sx4im-chronos-0.4.0.tgz vitest@4
+npx chronos demo
 ```
 
-Requirements: Node 20 or later with ESM support. Chronos integrates with Vitest using the `simTest` helper.
+Already using Vitest 2 or later? Keep the project’s compatible Vitest version and omit `vitest@4`. For standalone CLI use, Vitest is optional. The unscoped npm package `chronos` is a separate project.
 
-::: tip Working from the repo?
-Clone the repository and run `pnpm install && pnpm test`. The test suite and determinism checks will run locally.
-:::
+The demo verifies an intentional failure twice. Look for `Replay matched all 8 events`. Run `npx chronos demo --open` to serve the recording on your machine. Follow the printed loopback URL, then stop the server with Ctrl+C.
 
-## 2. Write a system against `SimEnv`
+## Write the failing test
 
-Code under test reads time, randomness, timers, and network operations from an injected `env: SimEnv` rather than global runtime methods.
+Save this as `retry.test.ts`. The handler counts every delivery. A safety invariant checks the count after each scheduler step.
 
 ```ts
-import type { SimEnv } from "@sx4im/chronos-core";
+import { simTest } from "@sx4im/chronos/vitest";
 
-class Counter {
-  private value = 0;
-  private peers: string[] = [];
+simTest("a retry creates one order", {
+  seeds: [42n],
+  nodes: ["client", "store"],
+  network: { minLatency: 8, maxLatency: 12 },
+}, (sim) => {
+  const client = sim.nodes[0]!.env;
+  const store = sim.nodes[1]!.env;
+  let received = false;
+  let orders = 0;
 
-  constructor(private env: SimEnv) {
-    // Receive increments from peers over the simulated network.
-    env.net.onReceive(() => {
-      this.value++; // BUG: not idempotent, double-counts duplicates.
-    });
-  }
+  client.net.onReceive(() => { received = true; });
+  store.net.onReceive((from) => {
+    orders++;
+    store.net.send(from, "ack");
+  });
 
-  setPeers(p: string[]) {
-    this.peers = p;
-  }
+  const submit = () => client.net.send("store", "order-7");
+  submit();
+  client.setTimeout(() => {
+    if (!received) submit();
+  }, 15);
 
-  increment() {
-    this.value++;
-    for (const peer of this.peers) this.env.net.send(peer, "inc");
-  }
-
-  get count() {
-    return this.value;
-  }
-}
+  sim.addInvariant({
+    name: "one order per request",
+    kind: "safety",
+    check: () => orders <= 1,
+  });
+});
 ```
 
-The `SimEnv` interface provides these properties:
+## Run the test
 
-| Member | Purpose |
-| --- | --- |
-| `env.now()` | Returns virtual time in milliseconds |
-| `env.random()` | Returns floating point values in `[0, 1)` from the seeded PRNG |
-| `env.sleep(ms)` | Returns a promise that resolves after virtual delay |
-| `env.setTimeout(cb, ms)` | Registers a virtual timer with a `cancel()` handle |
-| `env.net.send / onReceive` | Sends and listens for simulated network messages |
-| `env.nodeId` | Identifies the current node string ID |
+```sh
+npx vitest run retry.test.ts
+```
 
-## 3. Sweep seeds with `simTest`
+**The first run should fail.** Chronos saves `.chronos/failures/42.json`. Inspect the virtual times in the trace.
+
+```sh
+npx chronos trace .chronos/failures/42.json
+npx chronos open .chronos/failures/42.json
+```
+
+| Time | What happened |
+| ---: | --- |
+| 0 ms | The client sends `order-7`. |
+| 8 ms | The store accepts the order and replies. |
+| 15 ms | The client has no receipt yet and retries. |
+| 17 ms | The original receipt reaches the client. |
+| 26 ms | The store accepts the retry and breaks the invariant. |
+
+## Fix the handler
+
+Replace the entire `store.net.onReceive` block. Remember the request ID before applying its effect. Acknowledge every delivery so a lost receipt can be recovered.
 
 ```ts
-import { simTest, expectInvariant } from "@sx4im/chronos-vitest";
-import { SimNetwork } from "@sx4im/chronos-net";
-
-simTest(
-  "counter never loses increments",
-  {
-    seeds: 100, // sweeps seeds 0 through 99
-    nodes: 3,
-    netFactory: (ctx) =>
-      new SimNetwork({
-        ...ctx,
-        config: {
-          minLatency: 1,
-          maxLatency: 10,
-          dropProb: 0.05,
-          dupProb: 0.05,
-        },
-      }),
-  },
-  async (sim) => {
-    const ids = sim.nodes.map((n) => n.id);
-    const counters = sim.nodes.map((n) => {
-      const c = new Counter(n.env);
-      c.setPeers(ids);
-      return c;
-    });
-    counters.forEach((c) => c.increment());
-
-    sim.addInvariant({
-      name: "all counts equal",
-      kind: "safety",
-      check: () =>
-        sim.scheduler.pendingCount() > 0 ||
-        counters.every((c) => c.count === counters[0].count),
-    });
+const seen = new Set<unknown>();
+store.net.onReceive((from, id) => {
+  if (!seen.has(id)) {
+    seen.add(id);
+    orders++;
   }
-);
+  store.net.send(from, "ack");
+});
 ```
 
-Run tests through Vitest:
-
-```bash
-npx vitest run
-```
-
-## 4. Failure reproduction
-
-If a seed encounters a duplicated message, the counter double-counts and breaks the invariant. Chronos halts execution, writes a failure capsule file, and reports the test failure:
-
-```
-✗ seed 42 violated "all counts equal" (n0=4, n1=5, n2=4)
-  -> wrote capsule: .chronos/failures/42.json
-  -> replay with:   npx chronos replay .chronos/failures/42.json
-```
-
-The failing seed reproduces deterministically:
-
-```bash
-npx chronos replay .chronos/failures/42.json   # verify identical execution
-npx chronos trace  .chronos/failures/42.json   # print event timeline
-npx chronos open   .chronos/failures/42.json   # open visual Inspector UI
-```
+Run the same test again. Then replace `seeds: [42n]` with `seeds: 1000` and rerun to check seeds 0 through 999. All should pass. This model holds its IDs in memory. A real store that must survive restarts needs to persist the ID together with the order.
 
 ## Next steps
 
-- [Writing testable systems with DI](/guide/di): using `SimEnv` across test and production paths.
-- [Replay and failure capsules](/guide/replay): capsule JSON structures, `replayTest`, and shrinking.
-- [The determinism model](/concepts/determinism): execution mechanics and safety constraints.
+- [Inject the environment into a service](/guide/di) so the test runs your code.
+- [Add drops and duplicates](/concepts/network) with `netFactory: simNetwork`.
+- [Verify a replay](/guide/replay) with the matching scenario module.
+- [Inspect capsules from an agent](/guide/agents) without executing application code.
+
+## Upgrading from 0.3
+
+Use the 0.4 package consistently in a simulation. Mixing two installations can give you separate invariant contexts or error classes.
+
+| Previous import | Unified import |
+| --- | --- |
+| `@sx4im/chronos-core` | `@sx4im/chronos` or `@sx4im/chronos/core` |
+| `@sx4im/chronos-core/real` | `@sx4im/chronos/real` |
+| `@sx4im/chronos-core/trace` | `@sx4im/chronos/trace` |
+| `@sx4im/chronos-net` | `@sx4im/chronos/net` or `@sx4im/chronos` |
+| `@sx4im/chronos-vitest` | `@sx4im/chronos/vitest` |
+| `@sx4im/chronos-vitest/engine` | `@sx4im/chronos/engine` |
+
+The executable remains `chronos`. Remove the old CLI from the project when switching so only one package owns that executable. Keep old lockfiles for historical replays. Version 0.4 runs chaos and safety checks during `settle()`, validates malformed settings earlier and requires `uuid()` on custom `SimEnv` implementations.
