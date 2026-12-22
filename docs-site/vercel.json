@@ -1,6 +1,6 @@
 {
   "framework": "vitepress",
-  "installCommand": "npm ci && npx --yes pnpm@9.0.0 --dir .. --filter @sx4im/chronos-inspector... install --frozen-lockfile --ignore-scripts",
+  "installCommand": "npm ci --ignore-scripts && npx --yes pnpm@9.0.0 --dir .. --filter @sx4im/chronos-inspector... install --frozen-lockfile --ignore-scripts",
   "buildCommand": "npm run build:site",
   "outputDirectory": ".vitepress/dist",
   "headers": [

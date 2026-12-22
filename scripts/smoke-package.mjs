@@ -138,10 +138,12 @@ async function checkMcp() {
 }
 
 async function checkStandalone() {
-  assert.equal(
-    JSON.parse(read(join(pkg, "package.json"))).version,
-    manifest.version,
-  );
+  const installed = JSON.parse(read(join(pkg, "package.json")));
+  assert.equal(installed.version, manifest.version);
+  assert.deepEqual(installed.bin, manifest.bin);
+  assert.deepEqual(installed.dependencies, manifest.dependencies);
+  assert.equal(installed.devDependencies, undefined);
+  assert.equal(installed.scripts, undefined);
   assert(!existsSync(local("node_modules/vitest")), "Vitest must be optional");
   assert.deepEqual(
     JSON.parse(read(join(repo, "packages/core/package.json"))).dependencies ??

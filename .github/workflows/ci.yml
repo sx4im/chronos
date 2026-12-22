@@ -50,6 +50,6 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         working-directory: docs-site
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run typecheck
           npm run build:site

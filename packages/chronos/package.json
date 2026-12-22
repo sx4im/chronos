@@ -74,7 +74,9 @@
     "dist"
   ],
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "directory": "build",
+    "linkDirectory": false
   },
   "scripts": {
     "build": "tsup && node scripts/copy-assets.mjs"

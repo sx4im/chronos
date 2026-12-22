@@ -42,6 +42,8 @@ The smoke test packs `packages/chronos`, installs it with npm in a temporary dir
 
 The workspace keeps the core, network, adapter, CLI and Inspector separate for development. Release the single `@sx4im/chronos` package. The [migration table](https://docs-site-chronos.vercel.app/guide/quickstart#upgrading-from-0-3) maps the old imports.
 
+After building, run `pnpm pack` from `packages/chronos`. pnpm reads the generated `build/` directory and its consumer manifest. To retest a specific archive, pass its path to `pnpm test:package` at the repository root. Publish only the archive that passed that check.
+
 ## Work on the site
 
 ```sh
