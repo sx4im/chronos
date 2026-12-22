@@ -1,0 +1,119 @@
+{
+  "chronosVersion": "0.5.0",
+  "seed": "19",
+  "nodes": [
+    "a",
+    "b"
+  ],
+  "config": {
+    "network": {
+      "minLatency": 0,
+      "maxLatency": 9,
+      "dropProb": 0,
+      "dupProb": 1,
+      "burstDrop": {
+        "p": 0.5,
+        "r": 0.5
+      },
+      "corruptProb": 1
+    },
+    "chaos": {
+      "partitionProb": 0,
+      "crashProb": 0,
+      "restartProb": 0,
+      "maxPartitionMs": 200,
+      "maxCrashFraction": 0.5
+    }
+  },
+  "maxSteps": 100000,
+  "invariant": {
+    "name": "only numbers accepted",
+    "detail": "check() returned false"
+  },
+  "trace": {
+    "seed": "19",
+    "config": {
+      "network": {
+        "minLatency": 0,
+        "maxLatency": 9,
+        "dropProb": 0,
+        "dupProb": 1,
+        "burstDrop": {
+          "p": 0.5,
+          "r": 0.5
+        },
+        "corruptProb": 1
+      },
+      "chaos": {
+        "partitionProb": 0,
+        "crashProb": 0,
+        "restartProb": 0,
+        "maxPartitionMs": 200,
+        "maxCrashFraction": 0.5
+      }
+    },
+    "nodes": [
+      "a",
+      "b"
+    ],
+    "events": [
+      {
+        "kind": "send",
+        "from": "a",
+        "to": "b",
+        "summary": "corrupted 10",
+        "corrupted": true,
+        "t": 0,
+        "seq": 0
+      },
+      {
+        "kind": "partition",
+        "groups": [
+          [
+            "a"
+          ],
+          [
+            "b"
+          ]
+        ],
+        "healAt": 4,
+        "t": 1,
+        "seq": 1
+      },
+      {
+        "kind": "deliver",
+        "from": "a",
+        "to": "b",
+        "summary": "dropped by partition corrupted 10",
+        "corrupted": true,
+        "t": 3,
+        "seq": 2
+      },
+      {
+        "kind": "send",
+        "from": "a",
+        "to": "b",
+        "summary": "dropped by burst 20",
+        "t": 5,
+        "seq": 3
+      },
+      {
+        "kind": "deliver",
+        "from": "a",
+        "to": "b",
+        "summary": "corrupted 10",
+        "corrupted": true,
+        "t": 6,
+        "seq": 4
+      },
+      {
+        "kind": "invariant-violation",
+        "name": "only numbers accepted",
+        "detail": "check() returned false",
+        "t": 6,
+        "seq": 5
+      }
+    ],
+    "result": "violation"
+  }
+}

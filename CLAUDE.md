@@ -22,12 +22,12 @@ The system-under-test must obtain its clock/random/network from an injected `env
 
 ## Architecture (4 layers, build bottom-up)
 1. `@sx4im/chronos-core` — Rng (xoshiro256**), VirtualClock, MinHeap, Scheduler, SimEnv, strict guards, invariants, trace, Simulator, RealEnv.
-2. `@sx4im/chronos-net` — SimNetwork (latency/drop/dup), PartitionManager, chaos engine, crash/restart.
+2. `@sx4im/chronos-net` — SimNetwork (latency, drops, duplicates, burst loss and corruption) with core partition, crash and restart controls.
 3. `@sx4im/chronos-vitest` (`simTest`, `expectInvariant`, `replayTest`) + `@sx4im/chronos-cli` (`replay`, `trace`, `sweep`, `shrink`, `open`).
 4. `@sx4im/chronos-inspector` — Vite + React time-travel UI that loads a `Trace` JSON.
 
 ## Distribution
-- `packages/chronos` is the only public 0.4 package. It builds `@sx4im/chronos`, including the CLI, Inspector, optional Vitest adapter, replay engine, read-only MCP server and `skills/chronos`. Keep the source workspaces private and retain compatible subpath exports.
+- `packages/chronos` is the only public package for new releases. It builds `@sx4im/chronos`, including the CLI, Inspector, optional Vitest adapter, replay engine, read-only MCP server and `skills/chronos`. Keep the source workspaces private and retain compatible subpath exports.
 - Verify the actual tarball with `pnpm build && pnpm test:package`. For documentation changes, run `npm ci --prefix docs-site`, `npm --prefix docs-site run typecheck` and `npm --prefix docs-site run build:site`.
 
 ## Tech & conventions

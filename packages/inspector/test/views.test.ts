@@ -9,11 +9,19 @@ import { SequenceDiagram } from "../src/SequenceDiagram.js";
 import { pairMessages } from "../src/messages.js";
 import { PAGE_SIZE } from "../src/navigation.js";
 import recorded from "./fixtures/large-time-77.json";
-import partitionCopy from "./fixtures/partition-copy-19.json";
+import partitionCopy from "../../../docs-site/public/partition-19.json";
 
 const capsule = parseCapsule(JSON.stringify(recorded));
 
 describe("Inspector view rendering", () => {
+  it("labels delivery attempts separately from successful deliveries", () => {
+    const data = parseCapsule(JSON.stringify(partitionCopy));
+    const html = renderToStaticMarkup(
+      createElement(InspectorWorkspace, { capsule: data, filename: "partition-19.json" }),
+    );
+    expect(html).toContain("Delivery attempts <span>2</span>");
+  });
+
   it("renders the large-timestamp regression fixture without invalid geometry", () => {
     const html = renderToStaticMarkup(
       createElement(InspectorWorkspace, { capsule, filename: "large.json" }),
@@ -72,8 +80,8 @@ describe("Inspector view rendering", () => {
       }),
     );
     expect(html).toContain('class="lost"');
-    expect(html).toContain("dropped by partition corrupted ping");
-    expect(html).toContain("delivered a → b  corrupted ping");
+    expect(html).toContain("dropped by partition corrupted 10");
+    expect(html).toContain("delivered a → b  corrupted 10");
     expect(html).not.toContain('class="duplicate"');
   });
 

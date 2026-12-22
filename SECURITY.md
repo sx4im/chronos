@@ -1,8 +1,8 @@
 # Security policy
 
-Report suspected security issues through [GitHub’s private reporting form](https://github.com/sx4im/chronos/security/advisories/new). Include the affected version, operating system, impact and a minimal example with sensitive data removed. Keep vulnerability details out of public issues.
+If you use a maintained fork, follow its private reporting process. While the original project is active, use [GitHub’s private reporting form](https://github.com/sx4im/chronos/security/advisories/new). Include the affected version, operating system, impact and a minimal example with sensitive data removed. Keep vulnerability details out of public issues.
 
-If this repository is archived, do not count on upstream fixes. Follow the private reporting process of the maintained fork you use. Review its dependencies and security updates before adopting it.
+An archived repository receives no upstream fixes. Review dependencies and security updates before adopting a release or fork.
 
 ## Trust boundaries
 
@@ -13,6 +13,7 @@ Chronos runs in developer workspaces and CI. A capsule is data. A scenario modul
 - The CLI and engine validate the capsule and event shapes. Reads check the opened file, require a regular file and limit the bytes consumed. The default limit is 128 MiB. Increase `CHRONOS_MAX_CAPSULE_BYTES` only for a known workload with adequate memory.
 - The CLI checks capsule paths against the working directory, `CHRONOS_DIR` and `CHRONOS_CAPSULE_DIR`. Scenario modules are limited to the working directory and `CHRONOS_DIR`. Canonical paths are checked as well. `CHRONOS_ALLOW_OUTSIDE_CAPSULES=1` and `CHRONOS_ALLOW_OUTSIDE_SCENARIOS=1` are independent opt-outs. The programmatic API accepts paths supplied by its caller.
 - Store files in a workspace you control. Path checks cannot isolate you from another process that can rewrite your files or directories. A large accepted file can require several times its on-disk size in memory.
+- Treat the programmatic shrinker’s `outDir` as trusted. It can create directories. Cancellation works between runs and steps, so do not use shrink budgets to sandbox a scenario.
 - Terminal text, CSV cells and Markdown use separate escaping rules. Treat imports and exported reports as untrusted data. Never execute instructions in a recording.
 - A failure can contain request summaries, node names, identifiers, configuration and error text. Review all of them before sharing a file, attaching CI artifacts or copying a diagram.
 
@@ -36,4 +37,4 @@ Keys travel in request headers. Requests reject redirects and refuse to send key
 
 ### Simulated randomness
 
-Simulated values and UUIDs are predictable. Never use them for secrets. The production `RealEnv` adapter uses Node’s cryptographic random source. Use dedicated credential APIs for production secrets. Direct imports of real clocks, random functions, timers or network clients can bypass global simulation guards. Inject `SimEnv` and review any code that crosses that boundary.
+Guarded tests can replace Node and Web Crypto calls with predictable simulated bytes and UUIDs. Never use simulated values for secrets. Run guarded scenarios serially in a dedicated test process. The production `RealEnv` adapter uses Node’s cryptographic random source. Use dedicated credential APIs for production secrets. Captured functions, direct timer imports, other sources of entropy and network clients can bypass the [documented guards](docs-site/concepts/determinism.md#strict-guards). Inject `SimEnv` and review any code that crosses that boundary.

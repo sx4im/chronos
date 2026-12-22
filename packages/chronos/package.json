@@ -1,6 +1,6 @@
 {
   "name": "@sx4im/chronos",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Deterministic simulation testing for Node.js and TypeScript. Reproduce race conditions with Vitest, a seeded network, trace inspector, CLI and local MCP server.",
   "type": "module",
   "keywords": [

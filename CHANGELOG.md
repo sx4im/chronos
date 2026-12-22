@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+### Added
+
+- `simNetwork` supports correlated packet loss and corrupted payloads. [Replay seed 19](https://docs-site-chronos.vercel.app/concepts/network#burst-loss-and-corrupted-packets) to see a damaged duplicate arrive after a partition heals.
+- [Distributed leases](examples/distributed-lock) and [token buckets](examples/rate-limiter) each include a 500-seed sweep and a deliberately broken implementation.
+
+### Fixed
+
+- Strict guards cover common Node and Web Crypto random reads, including named ESM imports. The real adapter keeps its native randomness.
+- The Inspector, CLI, Mermaid export and MCP views distinguish a blocked delivery attempt from the loss of the entire message.
+- Scenario import errors avoid printing full paths and module contents. `chronos diff` reports the number of events compared when traces match.
+- Long overlapping partitions reuse active windows. Traces keep the original partition events.
+
+### Replay compatibility
+
+The new network faults are opt-in. The engine and capsule reader cap `chaos.maxPartitionMs` at 604,800,000 virtual ms. If a scenario used native randomness, review the [strict guard behavior](docs-site/concepts/determinism.md#strict-guards). Keep the original release and lockfile for historical runs.
+
 ## [0.4.1] - 2026-12-22
 
 ### Fixed

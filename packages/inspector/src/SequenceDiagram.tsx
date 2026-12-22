@@ -167,8 +167,8 @@ export function SequenceDiagram({
         </svg>
       </div>
       <p className="chart-note">
-        Solid arrows show deliveries. Dashed arrows show duplicates. A red cross marks a drop. An amber
-        circle marks an unresolved send.
+        Solid arrows show deliveries. Dashed arrows show extra deliveries. A red cross marks a blocked
+        or dropped copy. An amber circle marks an unresolved send.
         {rows.length > events.length && " Faded markers show the other end of a matching message."}
       </p>
     </section>

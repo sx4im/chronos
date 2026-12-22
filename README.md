@@ -67,7 +67,7 @@ Run `npx vitest run orders.test.ts`. Remove the `seen.has` check to see a failur
 Chronos runs your nodes on one thread with a virtual clock and one seeded random stream. The scheduler orders simultaneous events by insertion order. Inject [`SimEnv`](https://docs-site-chronos.vercel.app/guide/di) into the code that uses time, randomness or networking. The same service can take `RealEnv` and a transport in production.
 
 - **Time** advances to the next event. Schedule work with `env.setTimeout` or `env.sleep`. Check `completed` after `await sim.settle()`.
-- **Network** delays, partitions and crashed nodes are built in. Add `netFactory: simNetwork` to enable probabilistic drops and duplicates.
+- **Network** delays, partitions and crashed nodes are built in. Add `netFactory: simNetwork` for independent drops, duplicates, burst loss or corruption. [See a corrupted copy arrive after a partition](https://docs-site-chronos.vercel.app/inspector/?capsule=/partition-19.json).
 - **Safety** checks run after each step. **Liveness** checks run when the final queue drains. A timeout cannot establish eventual success.
 - **Replay** requires the original program, network factory, configuration and compatible dependencies. A seed cannot reproduce real database calls, OS threads or unmodeled I/O. Use `CHRONOS_STRICT=throw` to catch common accidental uses of globals.
 
@@ -114,8 +114,8 @@ The four split packages are deprecated and remain available for old replays. Kee
 
 ## Project
 
-For a reproducible setup, pin `@sx4im/chronos@0.4.1` and keep your lockfile. [Release 0.4.1](https://github.com/sx4im/chronos/releases/tag/v0.4.1) includes the package archive, checksums and the sample failure. If this repository is archived, you can still read the [guides](docs-site/guide) and [API reference](docs-site/api/index.md), run the Inspector locally and maintain a fork.
+For a reproducible setup, pin `@sx4im/chronos@0.5.0` and keep your lockfile. [Release 0.5.0](https://github.com/sx4im/chronos/releases/tag/v0.5.0) includes the package archive, checksums and both sample failures. The MIT license lets you maintain a fork. While this repository is archived, file issues and pull requests with the fork you use. The [guides](docs-site/guide), [API reference](docs-site/api/index.md) and bundled Inspector also work locally.
 
-[Documentation](https://docs-site-chronos.vercel.app/) · [Original walkthrough](https://www.youtube.com/watch?v=7d9_jUrygKM) · [Build and test a fork](CONTRIBUTING.md) · [Example ideas](GOOD_FIRST_ISSUES.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Contributors](https://github.com/sx4im/chronos/graphs/contributors)
+[Documentation](https://docs-site-chronos.vercel.app/) · [Original walkthrough](https://www.youtube.com/watch?v=7d9_jUrygKM) · [Build and test a fork](CONTRIBUTING.md) · [First changes in a fork](GOOD_FIRST_ISSUES.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Contributors](https://github.com/sx4im/chronos/graphs/contributors)
 
 [MIT](LICENSE) © Saim Shafique

@@ -34,7 +34,11 @@ The Vitest adapter and scenario engine temporarily install process-wide guards. 
 - `CHRONOS_STRICT=throw` rejects global clock and random reads, `setImmediate` and intervals. Timeouts are still routed.
 - `CHRONOS_STRICT=off` leaves the globals alone.
 
-Intervals are rejected while guards are active. Model recurring work with a bounded sequence of virtual timeouts. Captured functions, direct Node timer imports, crypto and I/O can bypass global guards. Use [dependency injection](/guide/di) and audit dependencies. Run guarded scenarios serially within a process.
+In guarded scenarios, `randomUUID()`, synchronous `randomBytes()`, `randomFillSync()` and `getRandomValues()` use the simulation’s seeded stream in route mode. Throw mode rejects them. This covers Node’s named ESM imports and the corresponding Web Crypto methods. The values are predictable. Never use them for secrets.
+
+Both modes reject `randomInt()`, `randomFill()`, callback-style `randomBytes()` and `randomUUIDv7()` where available. Use `env.random()` and `env.uuid()` in simulated code. Replace intervals with a bounded sequence of virtual timeouts.
+
+Captured references, direct Node timer imports, other sources of randomness and I/O can bypass the guards. Use [dependency injection](/guide/di) and run guarded scenarios serially within a process.
 
 ## Background and testing
 

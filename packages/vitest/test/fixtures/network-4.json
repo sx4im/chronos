@@ -1,5 +1,5 @@
 {
-  "chronosVersion": "0.4.1",
+  "chronosVersion": "0.5.0",
   "seed": "4",
   "nodes": ["a", "b"],
   "config": {

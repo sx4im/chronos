@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeEvent, parseCapsule } from "../src/capsule.js";
 import { eventStyle } from "../src/colors.js";
-import recording from "./fixtures/partition-copy-19.json";
+import recording from "../../../docs-site/public/partition-19.json";
 import { DEMO_CAPSULE } from "../src/demoCapsule.js";
 import { filterEvents } from "../src/navigation.js";
 import { indexFlows, networkStats, pairMessages } from "../src/messages.js";
@@ -31,9 +31,9 @@ describe("message inspection", () => {
     expect(index.get(2)).toBe(index.get(0));
     expect(index.get(4)).toBe(index.get(0));
     const { markdown } = mermaidMarkdown(sequenceRows(trace.events, index), index);
-    expect(markdown).toContain("P0--xP1: 0 to 2 ms dropped by partition corrupted ping");
-    expect(markdown).toContain("P0->>P1: 0 to 6 ms corrupted ping");
-    expect(markdown).toContain("dropped by burst pong");
+    expect(markdown).toContain("P0--xP1: 0 to 3 ms dropped by partition corrupted 10");
+    expect(markdown).toContain("P0->>P1: 0 to 6 ms corrupted 10");
+    expect(markdown).toContain("dropped by burst 20");
   });
 
   it.each([

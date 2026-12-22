@@ -1,6 +1,6 @@
 ---
 title: Distributed systems testing examples
-description: Run Chronos examples for retries, replicated counters, Raft elections, CRDT recovery, gossip and two-phase commit under deterministic network faults.
+description: Run seven TypeScript examples for Raft, leases, token buckets, counters, CRDTs, gossip and two-phase commit under deterministic network faults.
 ---
 
 # Distributed systems examples
@@ -16,7 +16,7 @@ pnpm install --frozen-lockfile
 pnpm test examples/counter
 ```
 
-Replace `counter` with any directory below. Full sweeps can take a while. To sample a smaller range on a POSIX shell, run `CHRONOS_MAX_SEEDS=50 pnpm test examples/raft-lite`. A passing sweep covers the schedules tested.
+Replace `counter` with any directory below. Full sweeps can take a while. To sample a smaller range on a POSIX shell, run `CHRONOS_MAX_SEEDS=50 pnpm test examples/raft-lite`. The register, gossip and transaction suites each run 1,000 seeds by default. A passing sweep covers the schedules tested.
 
 ## Replicated counter
 
@@ -55,4 +55,6 @@ The [lease test](https://github.com/sx4im/chronos/tree/main/examples/distributed
 
 The [token bucket](https://github.com/sx4im/chronos/tree/main/examples/rate-limiter) uses the limiter’s clock for refill and charges each request once. A 500-seed sweep covers crashes, partitions and retries. A second scenario trusts the client clock and shows how a fast clock can grant extra requests.
 
-The register, gossip and transaction suites each run 1,000 seeds by default. To build your own workload, [inject the environment](/guide/di), define a safety or liveness property, then [choose the network faults](/concepts/network).
+## Build your own workload
+
+To start a new test, [inject the environment](/guide/di), define a safety or liveness property, then [choose the network faults](/concepts/network).

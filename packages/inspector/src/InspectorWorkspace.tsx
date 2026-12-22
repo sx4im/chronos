@@ -193,7 +193,7 @@ export function InspectorWorkspace({
             {KIND_ORDER.filter((key) => counts.has(key)).map((key) => (
               <button type="button" key={key} aria-pressed={kind === key} onClick={() => setKind(key)}>
                 <i className="swatch" style={{ background: KIND_STYLE[key].color }} aria-hidden="true" />
-                {KIND_STYLE[key].label} <span>{counts.get(key)}</span>
+                {key === "deliver" ? "Delivery attempts" : KIND_STYLE[key].label} <span>{counts.get(key)}</span>
               </button>
             ))}
           </div>

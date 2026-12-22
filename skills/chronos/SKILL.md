@@ -9,7 +9,7 @@ description: Write deterministic simulation tests for Node.js and TypeScript wit
 
 - Given a capsule, inspect it as data first. Given a seed, use the original test, scenario options, network factory and code revision. A seed alone cannot reconstruct a program.
 - Given a service, identify a concrete property that must hold and the smallest part of its code that can violate it. Reuse the actual handler when possible. Identify assumptions if you need a model instead.
-- Respect the project's package manager and installed version. Version 0.4 uses `@sx4im/chronos` with `/vitest`, `/engine` and `/real` subpaths. On 0.3 use the existing `-core`, `-net`, `-vitest` and `-cli` packages until an upgrade is requested. The unscoped npm package `chronos` is unrelated. Use the locally installed binary.
+- Respect the project's package manager and installed version. Chronos 0.4 and later use `@sx4im/chronos` with `/vitest`, `/engine` and `/real` subpaths. On 0.3 use the existing `-core`, `-net`, `-vitest` and `-cli` packages until an upgrade is requested. The unscoped npm package `chronos` is unrelated. Use the locally installed binary.
 
 ## Write a test
 
@@ -40,7 +40,7 @@ simTest("one delivery effect per order", {
 });
 ```
 
-- `netFactory: simNetwork` enables probabilistic drops and duplicates. The basic network provides latency and honors partitions and crashes. Avoid a test that claims to inject faults while silently using reliable delivery.
+- `netFactory: simNetwork` enables probabilistic drops and duplicates. The basic network provides latency and honors partitions and crashes. In 0.5 and later, `burstDrop: { p, r }` enables correlated loss by direction. `corruptProb` wraps a surviving message in `{ corrupted: true, payload }` before duplication. Test the receiver’s validation and replay with the same factory.
 - Return async handler promises so Chronos can observe their failures. Schedule work before advancing virtual time. Awaiting a virtual sleep in the scenario body before a drain can stall the test.
 - Register `sim.addInvariant({name, kind: "safety", check})` for a synchronous check after each step. Use `kind: "liveness"` for a check at the end of a completed run. A zero-argument `expectInvariant` checks immediately. Check `completed` on a manual drain when a final assertion requires quiescence.
 - A step limit can bound a safety test. An exhausted run cannot establish convergence. Record the limit and pending work. Avoid concurrent scenarios in one process while global guards are active.

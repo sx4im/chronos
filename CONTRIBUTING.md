@@ -40,7 +40,7 @@ pnpm build
 pnpm test:package
 ```
 
-The smoke test packs `packages/chronos`, installs it with npm in a temporary directory and checks the CLI, Inspector assets, MCP handshake and TypeScript declarations. It runs the examples in the README and skill and verifies the quickstart failure and its fix. It needs access to the npm registry.
+The smoke test packs `packages/chronos`, installs it with npm in a temporary directory and checks the CLI, both public replays, native Node imports, Inspector assets, MCP handshake and TypeScript declarations. It runs the examples in the README and skill and verifies the quickstart failure and its fix. It needs access to the npm registry.
 
 The workspace keeps the core, network, adapter, CLI and Inspector separate for development. Release the single `@sx4im/chronos` package. The [migration table](https://docs-site-chronos.vercel.app/guide/quickstart#upgrading-from-0-3) maps the old imports.
 
@@ -55,11 +55,11 @@ npm --prefix docs-site run build:site
 npm --prefix docs-site run preview
 ```
 
-Use `npm --prefix docs-site run dev` for live docs edits and `pnpm --filter @sx4im/chronos-inspector dev` for the React Inspector. The combined production build serves the viewer under `/inspector/`. Check the seed 42 demo, a keyboard-only flow, small screens and both themes.
+Use `npm --prefix docs-site run dev` for live docs edits and `pnpm --filter @sx4im/chronos-inspector dev` for the React Inspector. The combined production build serves the viewer under `/inspector/`. Check the seed 42 retry and seed 19 partition demos, a keyboard-only flow, small screens and both themes.
 
 ## Submit a change
 
-1. Check open issues and pull requests for related work. Discuss changes to public APIs or trace ordering early.
+1. In an active fork, check open issues and pull requests for related work. Discuss changes to public APIs or trace ordering early.
 2. Work on a branch. Add a test for the behavior you want to change.
 3. Run the checks above for affected packages. Check the same seed twice for changes to simulation behavior.
 4. Use [Conventional Commits](https://www.conventionalcommits.org/). Describe the problem, behavior change, tests and any replay implications in the pull request.

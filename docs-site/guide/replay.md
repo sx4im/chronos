@@ -9,7 +9,7 @@ Chronos records enough information to configure a run. You supply the program th
 
 ## Try a known failure
 
-Save the [seed 42 capsule](/retry-42.json) and the [retry scenario](/retry.mjs) in your project as `retry-42.json` and `retry.mjs`. Review the module before running it. These are the inputs to the [homepage example](/).
+Save the <a href="/retry-42.json" download>seed 42 capsule</a> and the <a href="/retry.mjs" download>retry scenario</a> in your project as `retry-42.json` and `retry.mjs`. Review the module before running it. These are the inputs to the [homepage example](/).
 
 ```sh
 npx chronos replay retry-42.json
@@ -71,4 +71,4 @@ npx chronos shrink retry-42.json retry.mjs
 
 The shrinker first checks baseline reproduction. It tries lower partition, crash and restart probabilities and a smaller step limit. It keeps the seed and targets the same invariant. This is a bounded search, with no guarantee of a global minimum.
 
-A successful reduction writes a sibling `<seed>.shrunk.json`. The default limits are 100 runs, 1,000,000 total steps and a 30-second cooperative deadline. Nothing is written on cancellation. Synchronous code that never yields cannot be interrupted by these limits.
+A successful reduction writes a sibling `<seed>.shrunk.json`. The default limits are 100 runs, 1,000,000 total steps and a 30-second cooperative deadline. On cancellation the shrinker reports progress and the best result so far without writing a file. If you specify `outDir` in code, choose a trusted directory. The shrinker leaves `.gitignore` alone. The failure recorder can create a `.gitignore` for its own `failures/` subdirectory. Synchronous code that never yields cannot be interrupted by these limits.

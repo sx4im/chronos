@@ -128,4 +128,4 @@ Keep your compatible Vitest installation if you use the adapter. Change every im
 | `@sx4im/chronos-vitest/engine` | `@sx4im/chronos/engine` |
 | `@sx4im/chronos-cli` | `npx chronos` from the installed package |
 
-Run `npx chronos demo` and your test suite. Version 0.4 runs chaos and safety checks during `settle()`, validates malformed settings earlier and requires `uuid()` on custom `SimEnv` implementations. Review changes in delivery order before replacing recorded fixtures.
+Run `npx chronos demo` and your test suite. Version 0.4 runs chaos and safety checks during `settle()`, validates malformed settings earlier and requires `uuid()` on custom `SimEnv` implementations. Version 0.5 guards common Node and Web Crypto calls and limits automatic partition duration to seven virtual days. Review changes in delivery order, random draws and configuration before replacing recorded fixtures.

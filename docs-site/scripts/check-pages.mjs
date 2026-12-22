@@ -63,6 +63,21 @@ for (const url of urls) {
   );
 }
 
+// The standalone Inspector is built after the guide. Check its links and
+// both downloadable scenarios against the completed site.
+for (const [page, scenario, seed] of [
+  ["guide/replay", "retry", "42"],
+  ["concepts/network", "partition", "19"],
+]) {
+  const html = await read(page + ".html");
+  const capsule = scenario + "-" + seed + ".json";
+  assert.ok(html.includes('href="/inspector/?capsule=/' + capsule + '"'));
+  assert.ok(html.includes('href="/' + capsule + '"'));
+  assert.ok(html.includes('href="/' + scenario + '.mjs"'));
+  assert.equal(JSON.parse(await read(capsule)).seed, seed);
+  assert.match(await read(scenario + ".mjs"), /export function body\(/);
+}
+
 // The deprecation notices on all four legacy npm packages link here.
 const quickstart = await read("guide/quickstart.html");
 assert.match(quickstart, /id="upgrading-from-0-3"/);

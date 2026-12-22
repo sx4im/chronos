@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateCapsule } from "@sx4im/chronos-vitest/engine";
-import recording from "../../inspector/test/fixtures/partition-copy-19.json";
+import recording from "../../../docs-site/public/partition-19.json";
 import { retryCapsule } from "../src/demo.js";
 import { capsuleStats, diffCapsules, eventPage } from "../src/mcp/views.js";
 

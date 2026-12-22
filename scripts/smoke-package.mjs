@@ -177,7 +177,7 @@ async function checkStandalone() {
   const version = windows ? cli(["--version"]) : run(bin, ["--version"]);
   assert.equal(version.trim(), "CHRONOS v" + manifest.version);
   assert.equal(cli(["sweep", "--help"]), cli(["--help"]));
-  for (const name of ["retry.mjs", "retry-42.json"])
+  for (const name of ["retry.mjs", "retry-42.json", "partition.mjs", "partition-19.json"])
     copyFileSync(fixture(name), local(name));
   assert.match(cli(["doctor", "retry.mjs"]), /HEALTHY/);
   assert.match(cli(["demo"]), /Replay matched all 8 events/);
@@ -197,24 +197,13 @@ async function checkStandalone() {
       cli(["replay", ".chronos/failures/0.json", "orders.mjs", "--json"]),
     ).reproduced,
   );
-  save(
-    "modules.mjs",
-    `
-    import assert from "node:assert/strict";
-    import { Simulator, simNetwork, TraceLogger } from "@sx4im/chronos";
-    import * as core from "@sx4im/chronos/core";
-    import * as net from "@sx4im/chronos/net";
-    import * as trace from "@sx4im/chronos/trace";
-    import { RealEnv } from "@sx4im/chronos/real";
-    import { buildSimulator } from "@sx4im/chronos/engine";
-    assert.equal(core.Simulator, Simulator);
-    assert.equal(net.simNetwork, simNetwork);
-    assert.equal(trace.TraceLogger, TraceLogger);
-    assert.equal(typeof RealEnv, "function");
-    assert(buildSimulator({ seeds: 1, nodes: 1 }, 0n) instanceof Simulator);
-  `,
-  );
-  run(node, ["modules.mjs"]);
+  const copy = JSON.parse(cli(["replay", "partition-19.json", "partition.mjs", "--json"]));
+  assert(copy.reproduced && copy.replay.events === 6);
+  const stats = JSON.parse(cli(["stats", "partition-19.json", "--json"]));
+  assert.equal(stats.network.dropped, 1);
+  assert.equal(stats.network.delivered, 1);
+  copyFileSync(join(repo, "scripts/test/installed.mjs"), local("installed.mjs"));
+  run(node, ["installed.mjs"]);
   await checkMcp();
   console.log(
     "Standalone ESM, Inspector, CLI replay and MCP passed without Vitest.",

@@ -37,7 +37,7 @@ Save as `delivery.test.ts` and run `npx vitest run delivery.test.ts`. Use a comp
 
 ## Entry points
 
-- `@sx4im/chronos` includes `Simulator`, `SimEnv` and `simNetwork`. Pass `netFactory: simNetwork` to enable drops and duplicates.
+- `@sx4im/chronos` includes `Simulator`, `SimEnv` and `simNetwork`. Pass `netFactory: simNetwork` to enable independent drops, duplication, [burst loss and packet corruption](https://docs-site-chronos.vercel.app/concepts/network#burst-loss-and-corrupted-packets).
 - `@sx4im/chronos/vitest` provides `simTest`, `expectInvariant` and `replayTest`.
 - `@sx4im/chronos/engine` runs scenarios and verifies recordings in Node.js.
 - `@sx4im/chronos/real` adapts a production transport to the same interface.

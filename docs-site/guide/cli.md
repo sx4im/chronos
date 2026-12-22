@@ -41,7 +41,7 @@ npx chronos diff before.json after.json
 npx chronos shrink retry-42.json retry.mjs
 ```
 
-Replay without a scenario reads metadata. Supply the trusted scenario to execute and compare the run. A mismatch returns 1. Diff compares only the ordered events and returns 1 on the first difference. Shrink requires the reproducing scenario to search for a simpler failure. See [replay workflows](/guide/replay#replay-workflows).
+Replay without a scenario reads metadata. Supply the trusted scenario to execute and compare the run. A mismatch returns 1. Diff compares the ordered event fields and returns 1 on the first difference. An identical result refers to event values, independent of JSON key order, whitespace, or capsule settings. Shrink requires the reproducing scenario to search for a simpler failure. See [replay workflows](/guide/replay#replay-workflows).
 
 ## Trace, stats and export
 

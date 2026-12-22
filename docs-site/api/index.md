@@ -42,7 +42,7 @@ const result = await sim.run();
 console.log(result.status, result.trace.events);
 ```
 
-A seed is a `bigint` or a number. Prefer a `bigint` for exact integer inputs. Specify `nodes` as a positive count or an ordered list of unique IDs. The default `BasicNetwork` models latency and connectivity. Pass `netFactory: simNetwork` to enable drops and duplicates. See [network options and chaos](/concepts/network).
+A seed is a `bigint` or a number. Prefer a `bigint` for exact integer inputs. Specify `nodes` as a positive count or an ordered list of unique IDs. The default `BasicNetwork` models latency and connectivity. Pass `netFactory: simNetwork` to enable drops, duplicates, burst loss and corruption. See [network options and chaos](/concepts/network).
 
 | Member | Behavior |
 | --- | --- |
