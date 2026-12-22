@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import {
   expectInvariant,
   readCapsule,
   replayCapsule,
+  runSimTest,
   shrinkCapsule,
   writeCapsuleTo,
   type SimTestBody,
@@ -26,6 +27,24 @@ afterEach(() => {
 });
 
 describe("shrink budgets", () => {
+  it("allows a week of virtual partition time and rejects longer windows before running", async () => {
+    const path = fileURLToPath(new URL("./fixtures/partition-week-9.json", import.meta.url));
+    const result = await shrinkCapsule(path, scheduled, { outDir });
+    expect(result).toMatchObject({ exitCode: 0, reproduced: true, shrunk: true });
+    expect((await replayCapsule(result.shrunkPath!, scheduled)).reproduced).toBe(true);
+
+    const capsule = await readCapsule(path);
+    capsule.config.chaos.maxPartitionMs++;
+    const input = join(outDir, "over-limit.json");
+    writeFileSync(input, JSON.stringify(capsule));
+    const body = vi.fn();
+    await expect(shrinkCapsule(input, body, { outDir })).rejects.toThrow(/maxPartitionMs/);
+    await expect(
+      runSimTest({ nodes: 2, seeds: [9n], chaos: capsule.config.chaos }, body),
+    ).rejects.toThrow(/maxPartitionMs/);
+    expect(body).not.toHaveBeenCalled();
+  });
+
   it("reports the best completed probe without saving a partial search", async () => {
     const result = await shrinkCapsule(fixture, scheduled, { outDir, maxRuns: 2 });
     expect(result).toMatchObject({

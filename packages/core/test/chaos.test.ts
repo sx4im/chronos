@@ -52,6 +52,46 @@ describe("chaos engine", () => {
     expect(kinds.has("partition")).toBe(true);
   });
 
+  it("keeps repeated splits compact without losing any trace events", async () => {
+    const sim = new Simulator({
+      seed: 9n,
+      nodes: ["a", "b"],
+      chaos: { partitionProb: 1, maxPartitionMs: 10 },
+    });
+    for (let t = 0; t < 8; t++) sim.scheduler.schedule(t, () => {});
+    const { trace } = await sim.run();
+    expect(trace.events.filter((e) => e.kind === "partition")).toHaveLength(8);
+    const partitions = sim.partitions;
+    // Two possible shuffle orders, each needing at most one live window.
+    expect([...partitions["active"].values()].flat().length).toBeLessThanOrEqual(2);
+    partitions.gc(10);
+    expect(partitions.isBlocked("a", "b", 16)).toBe(true);
+    expect(partitions.isBlocked("a", "b", 17)).toBe(false);
+    partitions.gc(17);
+    expect(partitions["active"].size).toBe(0);
+  });
+
+  it("preserves gaps, independent splits, and the original order of trace groups", () => {
+    const sim = new Simulator({ seed: 9n, nodes: ["a", "b", "c"] });
+    sim.partition([["b", "a"], ["c"]], 5);
+    const p = sim.partitions;
+    p.partition([["a", "b"], ["c"]], 2, 8);
+    const future = [["a", "b"], ["c"]];
+    p.partition(future, 10, 20);
+    future[0]!.pop(); // Caller reuse must not change the saved split.
+    p.partition([["a"], ["b"]], 2, 4);
+    expect(sim.trace.events[0]).toMatchObject({ groups: [["b", "a"], ["c"]] });
+    expect(p.isBlocked("a", "b", 3)).toBe(true);
+    p.gc(4);
+    expect(p.isBlocked("a", "b", 4)).toBe(false);
+    expect(p.isBlocked("a", "c", 7)).toBe(true);
+    p.gc(8);
+    expect(p.isBlocked("a", "c", 8)).toBe(false);
+    expect(p.isBlocked("b", "c", 10)).toBe(true);
+    p.clear();
+    expect(p.isBlocked("a", "c", 10)).toBe(false);
+  });
+
   it("never crashes more than maxCrashFraction of nodes at once", async () => {
     const limit = Math.floor((CHAOS.maxCrashFraction ?? 0.5) * 4); // 0.5*4 = 2
     let maxDown = 0;

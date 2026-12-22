@@ -33,7 +33,7 @@ const MAX_VERSION = 64;
 const MAX_STEPS = 10_000_000;
 const MAX_EVENTS = 2_000_000;
 const MAX_SUMMARY = 4096;
-const MAX_PARTITION_MS = Number.MAX_SAFE_INTEGER;
+const MAX_PARTITION_MS = 7 * 24 * 60 * 60 * 1000; // One virtual week.
 
 function inUnitInterval(x: unknown, label: string): void {
   if (!isFiniteNum(x) || x < 0 || x > 1) {

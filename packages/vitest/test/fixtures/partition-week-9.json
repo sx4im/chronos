@@ -1,0 +1,23 @@
+{
+  "seed": "9",
+  "nodes": ["a", "b"],
+  "config": {
+    "network": { "minLatency": 1, "maxLatency": 1, "dropProb": 0, "dupProb": 0 },
+    "chaos": { "partitionProb": 1, "crashProb": 0, "restartProb": 0, "maxPartitionMs": 604800000, "maxCrashFraction": 0.5 }
+  },
+  "maxSteps": 2,
+  "invariant": { "name": "scheduled", "detail": "expectInvariant returned false" },
+  "trace": {
+    "seed": "9",
+    "nodes": ["a", "b"],
+    "config": {
+      "network": { "minLatency": 1, "maxLatency": 1, "dropProb": 0, "dupProb": 0 },
+      "chaos": { "partitionProb": 1, "crashProb": 0, "restartProb": 0, "maxPartitionMs": 604800000, "maxCrashFraction": 0.5 }
+    },
+    "events": [
+      { "kind": "partition", "groups": [["b"], ["a"]], "healAt": 604800003, "t": 3, "seq": 0 },
+      { "kind": "invariant-violation", "name": "scheduled", "detail": "expectInvariant returned false", "t": 3, "seq": 1 }
+    ],
+    "result": "violation"
+  }
+}

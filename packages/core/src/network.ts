@@ -94,31 +94,56 @@ export type NetworkFactory = (ctx: NetworkContext) => SimNetworkLike;
  * is the single query the network uses.
  */
 export class PartitionManager {
-  private active: { groups: string[][]; start: number; end: number }[] = [];
+  private active = new Map<string, { groups: string[][]; start: number; end: number }[]>();
+  // Extending a window can leave an early hint, never a late one.
+  private nextExpiry = Infinity;
 
   partition(groups: string[][], start: number, end: number): void {
-    this.active.push({ groups, start, end });
+    if (end <= start) return;
+    // Chaos can repeat the same split every step. Sort copies so the recorded
+    // shuffle stays unchanged, preserving group order for first-match lookups.
+    const members = groups.map((group) => [...group].sort());
+    const key = JSON.stringify(members);
+    const windows = this.active.get(key) ?? [];
+    const last = windows.at(-1);
+    if (last && start <= last.end && end >= last.start) {
+      last.start = Math.min(start, last.start);
+      last.end = Math.max(end, last.end);
+      return;
+    }
+    windows.push({ groups: members, start, end });
+    this.active.set(key, windows);
+    this.nextExpiry = Math.min(this.nextExpiry, end);
   }
 
   /** Block a pair only if an active partition separates them at time t. */
   isBlocked(a: string, b: string, t: number): boolean {
-    for (const p of this.active) {
-      if (t < p.start || t >= p.end) continue;
-      const ga = groupOf(p.groups, a);
-      const gb = groupOf(p.groups, b);
-      if (ga !== -1 && gb !== -1 && ga !== gb) return true;
+    for (const windows of this.active.values()) {
+      for (const p of windows) {
+        if (t < p.start || t >= p.end) continue;
+        const ga = groupOf(p.groups, a);
+        const gb = groupOf(p.groups, b);
+        if (ga !== -1 && gb !== -1 && ga !== gb) return true;
+      }
     }
     return false;
   }
 
   /** Remove all partitions whose window has ended (housekeeping). */
   gc(now: number): void {
-    if (this.active.length === 0) return;
-    this.active = this.active.filter((p) => p.end > now);
+    if (now < this.nextExpiry) return;
+    this.nextExpiry = Infinity;
+    for (const [key, windows] of this.active) {
+      const remaining = windows.filter((p) => p.end > now);
+      if (remaining.length === 0) this.active.delete(key);
+      else this.active.set(key, remaining);
+      for (const p of remaining) this.nextExpiry = Math.min(this.nextExpiry, p.end);
+    }
   }
 
   clear(): void {
-    this.active = [];
+    this.active.clear();
+    this.nextExpiry = Infinity;
   }
 }
 
