@@ -106,6 +106,7 @@ The [read-only MCP server](https://docs-site-chronos.vercel.app/guide/agents) gi
 | [Gossip](examples/gossip) | Can a stale delivery roll back a record? |
 | [Two-phase commit](examples/twophase-commit) | Can participants reach conflicting decisions? |
 | [Distributed lock](examples/distributed-lock) | Can a delayed renewal leave two clients holding the same lease? |
+| [Rate limiter](examples/rate-limiter) | Can duplicate requests or a fast client clock exceed the token budget? |
 
 ## Upgrading from 0.3
 

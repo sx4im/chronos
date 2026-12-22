@@ -5,7 +5,7 @@ description: Run Chronos examples for retries, replicated counters, Raft electio
 
 # Distributed systems examples
 
-Start with the [duplicate order](/guide/quickstart) for a single test you can copy. The six [repository examples](https://github.com/sx4im/chronos/tree/main/examples) exercise larger protocols. Each model specifies the property it checks and the faults it allows.
+Start with the [duplicate order](/guide/quickstart) for a single test you can copy. The seven [repository examples](https://github.com/sx4im/chronos/tree/main/examples) exercise larger protocols. Each model specifies the property it checks and the faults it allows.
 
 ## Run an example
 
@@ -50,5 +50,9 @@ The [transaction test](https://github.com/sx4im/chronos/tree/main/examples/twoph
 ## Distributed lock with expiring leases
 
 The [lease test](https://github.com/sx4im/chronos/tree/main/examples/distributed-lock) checks that two clients never hold the lock at once. A delayed renewal must arrive before the lease expires. The test sweeps 500 seeds with network faults, then demonstrates why timing a lease from the reply can give two clients overlapping access.
+
+## Rate limiting under clock skew
+
+The [token bucket](https://github.com/sx4im/chronos/tree/main/examples/rate-limiter) uses the limiter’s clock for refill and charges each request once. A 500-seed sweep covers crashes, partitions and retries. A second scenario trusts the client clock and shows how a fast clock can grant extra requests.
 
 The register, gossip and transaction suites each run 1,000 seeds by default. To build your own workload, [inject the environment](/guide/di), define a safety or liveness property, then [choose the network faults](/concepts/network).
