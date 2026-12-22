@@ -1,8 +1,8 @@
 import { useMemo, useState, type JSX } from "react";
 import { describeEvent } from "./capsule.js";
 import { timeLabel, useChart, type ChartProps } from "./chart.js";
-import { KIND_STYLE } from "./colors.js";
-import { indexFlows, type MessageFlow } from "./messages.js";
+import { eventStyle } from "./colors.js";
+import { deliveryAttempts, indexFlows, isPartitionDrop, type MessageFlow } from "./messages.js";
 import { sequenceRows } from "./sequence.js";
 import { CopyMermaid } from "./CopyMermaid.js";
 
@@ -97,8 +97,9 @@ export function SequenceDiagram({
                 : "nodeId" in event && event.nodeId !== undefined
                   ? x(event.nodeId)
                   : left;
-            const style = KIND_STYLE[event.kind];
+            const style = eventStyle(event);
             const flow = bySeq.get(event.seq);
+            const attempts = event.kind === "send" && flow ? deliveryAttempts(flow) : [];
             const flowSelected = flow && selectedSeq !== null && bySeq.get(selectedSeq) === flow;
             const context = selectSeq !== event.seq;
             return (
@@ -124,27 +125,27 @@ export function SequenceDiagram({
                 </text>
                 {event.kind === "send" && flow && (
                   <g className={flowSelected ? "active-flow" : "flow"}>
-                    {flow.status === "dropped" || flow.status === "unresolved" ? (
+                    {attempts.length === 0 && (
                       <Arrow
                         from={cx}
                         to={x(event.to)}
                         y1={row}
-                        y2={flow.partitionDrop ? y(flow.partitionDrop.seq) : row + 8}
-                        lost={flow.status === "dropped"}
+                        y2={row + 8}
+                        lost={flow.status !== "unresolved"}
                         pending={flow.status === "unresolved"}
                       />
-                    ) : (
-                      flow.delivers.map((delivery, i) => (
-                        <Arrow
-                          key={delivery.seq}
-                          from={cx}
-                          to={x(event.to)}
-                          y1={row}
-                          y2={y(delivery.seq)}
-                          duplicate={i > 0}
-                        />
-                      ))
                     )}
+                    {attempts.map((delivery, i) => (
+                      <Arrow
+                        key={delivery.seq}
+                        from={cx}
+                        to={x(event.to)}
+                        y1={row}
+                        y2={y(delivery.seq)}
+                        lost={isPartitionDrop(delivery)}
+                        duplicate={i > 0 && flow.status === "duplicated"}
+                      />
+                    ))}
                   </g>
                 )}
                 <g

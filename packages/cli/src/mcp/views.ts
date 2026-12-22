@@ -48,6 +48,9 @@ function eventPreview(event?: TraceEvent) {
         from: node(event.from),
         to: node(event.to),
         summary: preview(event.summary),
+        ...("corrupted" in event && event.corrupted === true
+          ? { corrupted: true }
+          : {}),
       };
     case "invariant-violation":
       return {

@@ -2,6 +2,7 @@
 
 import type { Trace, TraceEvent } from "@sx4im/chronos-core";
 import type { Capsule } from "./types.js";
+import { isPartitionDrop } from "./messages.js";
 
 export interface ParsedCapsule {
   seed: string;
@@ -61,7 +62,12 @@ function isValidEvent(e: unknown): e is TraceEvent {
       return isStr(ev.nodeId, 64);
     case "send":
     case "deliver":
-      return isStr(ev.from, 64) && isStr(ev.to, 64) && isStr(ev.summary);
+      return (
+        isStr(ev.from, 64) &&
+        isStr(ev.to, 64) &&
+        isStr(ev.summary) &&
+        (ev.corrupted === undefined || ev.corrupted === true)
+      );
     case "partition":
       return (
         Array.isArray(ev.groups) &&
@@ -215,7 +221,7 @@ export function describeEvent(ev: TraceEvent): string {
     case "send":
       return `${ev.from} → ${ev.to}  ${ev.summary}`;
     case "deliver":
-      return `delivered ${ev.from} → ${ev.to}  ${ev.summary}`;
+      return `${isPartitionDrop(ev) ? "" : "delivered "}${ev.from} → ${ev.to}  ${ev.summary}`;
     case "crash":
       return `node ${ev.nodeId} crashed`;
     case "restart":

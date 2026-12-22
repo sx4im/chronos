@@ -9,6 +9,7 @@ import { SequenceDiagram } from "../src/SequenceDiagram.js";
 import { pairMessages } from "../src/messages.js";
 import { PAGE_SIZE } from "../src/navigation.js";
 import recorded from "./fixtures/large-time-77.json";
+import partitionCopy from "./fixtures/partition-copy-19.json";
 
 const capsule = parseCapsule(JSON.stringify(recorded));
 
@@ -56,6 +57,24 @@ describe("Inspector view rendering", () => {
     expect(html).toContain('class="duplicate"');
     expect(html).toContain('class="active-flow"');
     expect(html).not.toContain('class="lost"');
+  });
+
+  it("shows both the blocked attempt and its surviving copy under a delivery-only filter", () => {
+    const { trace } = parseCapsule(JSON.stringify(partitionCopy));
+    const html = renderToStaticMarkup(
+      createElement(SequenceDiagram, {
+        events: trace.events.filter((event) => event.seq === 4),
+        nodes: trace.nodes,
+        flows: pairMessages(trace.events, true),
+        selectedSeq: 4,
+        highlight: new Set<number>(),
+        onSelect: () => {},
+      }),
+    );
+    expect(html).toContain('class="lost"');
+    expect(html).toContain("dropped by partition corrupted ping");
+    expect(html).toContain("delivered a → b  corrupted ping");
+    expect(html).not.toContain('class="duplicate"');
   });
 
   it("presents incomplete traffic as unresolved and shows self links", () => {

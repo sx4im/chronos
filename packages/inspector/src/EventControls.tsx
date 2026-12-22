@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { ArrowRightIcon } from "./Icons.js";
 import { describeEvent } from "./capsule.js";
-import { KIND_STYLE } from "./colors.js";
+import { eventStyle } from "./colors.js";
 import { PAGE_SIZE, pageStart } from "./navigation.js";
 import type { TraceEvent } from "./types.js";
 
@@ -20,7 +20,7 @@ export function EventControls({
   onStep,
   onScrub,
 }: EventControlsProps): JSX.Element {
-  const { color, label } = KIND_STYLE[selected.kind];
+  const { color, label } = eventStyle(selected);
   const start = pageStart(index);
   return (
     <div className="event-controls">

@@ -2,6 +2,7 @@
 // the Timeline and SequenceDiagram so the two views stay visually consistent.
 
 import type { TraceEvent } from "@sx4im/chronos-core";
+import { isPartitionDrop } from "./messages.js";
 
 export type EventKind = TraceEvent["kind"];
 
@@ -29,7 +30,7 @@ export const KIND_STYLE: Record<EventKind, KindStyle> = {
     label: "Deliver",
     color: "var(--green)",
     short: "→",
-    hint: "A sent message was delivered to its destination.",
+    hint: "A delivery succeeded or a partition blocked it.",
   },
   crash: {
     label: "Crash",
@@ -51,6 +52,12 @@ export const KIND_STYLE: Record<EventKind, KindStyle> = {
     hint: "A safety or liveness invariant failed.",
   },
 };
+
+// A drop can be recorded on send or when a partition blocks delivery.
+export function eventStyle(event: TraceEvent) {
+  const lost = (event.kind === "send" && event.summary.startsWith("dropped ")) || isPartitionDrop(event);
+  return lost ? { label: "Dropped", color: "var(--red)" } : KIND_STYLE[event.kind];
+}
 
 /** Ordered kinds for the legend. */
 export const KIND_ORDER: EventKind[] = [

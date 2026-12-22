@@ -1,7 +1,7 @@
 import { useMemo, useState, type JSX } from "react";
 import { describeEvent, partitionSpans, timeBounds } from "./capsule.js";
 import { timeAxis, timeLabel, useChart, type ChartProps } from "./chart.js";
-import { KIND_ORDER, KIND_STYLE } from "./colors.js";
+import { eventStyle, KIND_ORDER, KIND_STYLE } from "./colors.js";
 import type { TraceEvent } from "./types.js";
 
 const TOP = 30;
@@ -122,7 +122,7 @@ export function Timeline({ events, selectedSeq, highlight, onSelect }: ChartProp
                 <title>{`${event.t} ms · ${describeEvent(bucket[active] ?? event)}${count}`}</title>
                 <circle r={15} fill="transparent" />
                 {nearby && <circle r={r + (compact ? 3 : 5)} className="near-failure" />}
-                <circle r={r} fill={KIND_STYLE[event.kind].color} className="marker-dot" />
+                <circle r={r} fill={eventStyle(bucket[active] ?? event).color} className="marker-dot" />
                 {clustered && (
                   <text textAnchor="middle" y={3.5} className="marker-count">
                     {bucket.length}

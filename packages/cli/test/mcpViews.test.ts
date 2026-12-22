@@ -1,8 +1,57 @@
 import { describe, expect, it } from "vitest";
+import { validateCapsule } from "@sx4im/chronos-vitest/engine";
+import recording from "../../inspector/test/fixtures/partition-copy-19.json";
 import { retryCapsule } from "../src/demo.js";
 import { capsuleStats, diffCapsules, eventPage } from "../src/mcp/views.js";
 
 describe("MCP capsule previews", () => {
+  it("reports a successful second copy once and preserves true corruption flags", () => {
+    const capsule = validateCapsule(structuredClone(recording));
+    expect(capsuleStats("demo", capsule).network).toMatchObject({
+      sent: 2,
+      delivered: 1,
+      dropped: 1,
+      duplicates: 0,
+      pending: 0,
+      latencyMs: { min: 6, max: 6, average: 6 },
+    });
+    const page = eventPage("demo", capsule, 0, 6);
+    expect(page.events[0]).toMatchObject({ corrupted: true });
+    expect(page.events[4]).toMatchObject({ corrupted: true });
+    expect(page.events[3]).not.toHaveProperty("corrupted");
+
+    const right = structuredClone(capsule);
+    Object.assign(right.trace.events[0]!, { corrupted: "invalid" });
+    const diff = diffCapsules("a", capsule, "b", right);
+    expect(diff.left).toHaveProperty("corrupted", true);
+    expect(diff.right).not.toHaveProperty("corrupted");
+  });
+
+  it("counts two blocked copies as one loss and matches fresh sends first", () => {
+    const capsule = validateCapsule(structuredClone(recording));
+    const events = capsule.trace.events;
+    capsule.trace.events = [
+      events[0]!,
+      events[2]!,
+      { ...events[2]!, seq: 3, t: 3 },
+    ];
+    expect(capsuleStats("demo", capsule).network).toMatchObject({
+      sent: 1,
+      dropped: 1,
+      delivered: 0,
+      duplicates: 0,
+    });
+    capsule.trace.events[2] = { ...events[0]!, seq: 3, t: 3 };
+    capsule.trace.events.push(events[4]!);
+    expect(capsuleStats("demo", capsule).network).toMatchObject({
+      sent: 2,
+      dropped: 1,
+      delivered: 1,
+      duplicates: 0,
+      latencyMs: { average: 3 },
+    });
+  });
+
   it("limits UTF-8 bytes and resumes exactly where each page stopped", async () => {
     const capsule = await retryCapsule();
     capsule.trace.events = Array.from({ length: 60 }, (_, seq) => ({

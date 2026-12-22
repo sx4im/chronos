@@ -4,7 +4,14 @@ import type { Trace } from "@sx4im/chronos-core";
 // A cursor keeps repeated sends to the same peer linear in the trace length.
 export function traceMetrics(trace: Trace) {
   const counts: Partial<Record<Trace["events"][number]["kind"], number>> = {};
-  const pending = new Map<string, { times: number[]; cursor: number }>();
+  type Fifo = Map<string, { times: number[]; cursor: number }>;
+  const pending: Fifo = new Map();
+  const partitioned: Fifo = new Map();
+  function enqueue(queues: Fifo, key: string, time: number): void {
+    const queue = queues.get(key) ?? { times: [], cursor: 0 };
+    queue.times.push(time);
+    queues.set(key, queue);
+  }
   const prefix = "dropped by partition ";
   let sent = 0;
   let delivered = 0;
@@ -26,20 +33,25 @@ export function traceMetrics(trace: Trace) {
         dropped++;
         continue;
       }
-      const queue = pending.get(key) ?? { times: [], cursor: 0 };
-      queue.times.push(ev.t);
-      pending.set(key, queue);
+      enqueue(pending, key, ev.t);
       continue;
     }
 
-    const queue = pending.get(key);
+    // A partition can block just one of two copies. Prefer fresh sends,
+    // then let the surviving copy recover a previously lost send.
+    const source = pending.has(key) ? pending : partitioned;
+    const queue = source.get(key);
     if (!queue) {
       if (!missed) duplicates++;
       continue;
     }
     const time = queue.times[queue.cursor++]!;
-    if (queue.cursor === queue.times.length) pending.delete(key);
-    if (missed) {
+    if (queue.cursor === queue.times.length) source.delete(key);
+    if (source === partitioned) {
+      if (missed) continue;
+      dropped--;
+    } else if (missed) {
+      enqueue(partitioned, key, time);
       dropped++;
       continue;
     }

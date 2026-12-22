@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { describeEvent, parseCapsule } from "../src/capsule.js";
+import { eventStyle } from "../src/colors.js";
+import recording from "./fixtures/partition-copy-19.json";
 import { DEMO_CAPSULE } from "../src/demoCapsule.js";
 import { filterEvents } from "../src/navigation.js";
 import { indexFlows, networkStats, pairMessages } from "../src/messages.js";
@@ -11,6 +14,74 @@ const flows = pairMessages(demo, true);
 const bySeq = indexFlows(flows);
 
 describe("message inspection", () => {
+  it("keeps a surviving copy paired when the first was partitioned", () => {
+    const { trace } = parseCapsule(JSON.stringify(recording));
+    const paired = pairMessages(trace.events, true);
+    const index = indexFlows(paired);
+    expect(networkStats(paired).total).toEqual({
+      sends: 2,
+      deliveries: 1,
+      drops: 1,
+      duplicates: 0,
+      unresolved: 0,
+    });
+    expect(eventStyle(trace.events[2]!).label).toBe("Dropped");
+    expect(eventStyle(trace.events[3]!).label).toBe("Dropped");
+    expect(eventStyle(trace.events[4]!).label).toBe("Deliver");
+    expect(index.get(2)).toBe(index.get(0));
+    expect(index.get(4)).toBe(index.get(0));
+    const { markdown } = mermaidMarkdown(sequenceRows(trace.events, index), index);
+    expect(markdown).toContain("P0--xP1: 0 to 2 ms dropped by partition corrupted ping");
+    expect(markdown).toContain("P0->>P1: 0 to 6 ms corrupted ping");
+    expect(markdown).toContain("dropped by burst pong");
+  });
+
+  it.each([
+    { first: 4, second: 2, status: "delivered", losses: 1 },
+    { first: 2, second: 2, status: "dropped", losses: 2 },
+  ])(
+    "retains both copies of a $status send under a send-only filter",
+    ({ first, second, status, losses }) => {
+      const { trace } = parseCapsule(JSON.stringify(recording));
+      const send = trace.events[0]!;
+      const paired = pairMessages([
+        send,
+        { ...trace.events[first]!, seq: 1, t: 1 },
+        { ...trace.events[second]!, seq: 2, t: 2 },
+      ]);
+      expect(paired[0]?.status).toBe(status);
+      const index = indexFlows(paired);
+      const rows = sequenceRows([send], index);
+      expect(rows).toHaveLength(3);
+      const { markdown } = mermaidMarkdown(rows, index);
+      expect(markdown.match(/--x/g)).toHaveLength(losses);
+      expect(markdown).not.toContain("(duplicate)");
+      expect(markdown.indexOf("to 1 ms")).toBeLessThan(markdown.indexOf("to 2 ms"));
+    },
+  );
+
+  it("never labels a partition drop as a delivery when the send is outside the trace window", () => {
+    const { trace } = parseCapsule(JSON.stringify(recording));
+    const orphan = trace.events[2]!;
+    const { markdown } = mermaidMarkdown(sequenceRows([orphan], new Map()), new Map());
+    expect(markdown).toContain("P0--xP1");
+    expect(markdown).not.toContain("->>");
+    expect(describeEvent(orphan)).not.toContain("delivered");
+  });
+
+  it("rejects invalid optional corruption flags, keeping older events readable", () => {
+    const events = [true, false, "true", null, undefined].map((corrupted, seq) => ({
+      ...recording.trace.events[0],
+      corrupted,
+      seq,
+    }));
+    const { trace, droppedEvents } = parseCapsule(
+      JSON.stringify({ trace: { ...recording.trace, events } }),
+    );
+    expect(trace.events.map((ev) => ev.seq)).toEqual([0, 4]);
+    expect(droppedEvents).toBe(3);
+  });
+
   it("retains deliveries for a send-only filter and sends for a delivery-only filter", () => {
     const sends = sequenceRows(filterEvents(demo, "send", ""), bySeq);
     const incoming = sequenceRows(filterEvents(demo, "deliver", ""), bySeq);

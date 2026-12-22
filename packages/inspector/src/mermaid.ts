@@ -1,5 +1,5 @@
 import { describeEvent } from "./capsule.js";
-import type { MessageFlow } from "./messages.js";
+import { deliveryAttempts, isPartitionDrop, type MessageFlow } from "./messages.js";
 import type { SequenceRow } from "./sequence.js";
 
 // GitHub embeds this in Markdown and then parses Mermaid. Keep all syntax,
@@ -35,18 +35,20 @@ export function mermaidMarkdown(rows: SequenceRow[], bySeq: Map<number, MessageF
       const from = actor(event.from);
       const to = actor(event.to);
       const summary = label(event.summary);
+      const attempts = flow ? deliveryAttempts(flow) : [];
       if (flow?.status === "unresolved") {
         const target = from === to ? from : `${from},${to}`;
         lines.push(`Note over ${target}: ${event.t} ms (unresolved) ${summary}`);
-      } else if (flow && flow.delivers.length) {
-        flow.delivers.forEach((delivery, i) => {
-          const arrow = i > 0 ? "-->>" : "->>";
+      } else if (attempts.length) {
+        for (const [i, attempt] of attempts.entries()) {
+          const duplicate = i > 0 && flow?.status === "duplicated";
+          const arrow = isPartitionDrop(attempt) ? "--x" : duplicate ? "-->>" : "->>";
           lines.push(
-            `${from}${arrow}${to}: ${event.t} to ${delivery.t} ms ${i > 0 ? "(duplicate) " : ""}${summary}`,
+            `${from}${arrow}${to}: ${event.t} to ${attempt.t} ms ${duplicate ? "(duplicate) " : ""}${label(attempt.summary)}`,
           );
-        });
+        }
       } else {
-        const delivered = event.kind === "deliver";
+        const delivered = event.kind === "deliver" && !isPartitionDrop(event);
         lines.push(
           `${from}${delivered ? "->>" : "--x"}${to}: ${event.t} ms ${delivered ? "" : "(no delivery) "}${summary}`,
         );

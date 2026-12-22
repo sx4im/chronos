@@ -1,4 +1,4 @@
-import type { MessageFlow } from "./messages.js";
+import { deliveryAttempts, type MessageFlow } from "./messages.js";
 import type { TraceEvent } from "./types.js";
 
 export interface SequenceRow {
@@ -15,8 +15,8 @@ export function sequenceRows(events: TraceEvent[], bySeq: Map<number, MessageFlo
   for (const event of events) {
     const flow = bySeq.get(event.seq);
     if (!flow) continue;
-    for (const endpoint of [flow.send, ...flow.delivers, flow.partitionDrop]) {
-      if (!endpoint || rows.has(endpoint.seq)) continue;
+    for (const endpoint of [flow.send, ...deliveryAttempts(flow)]) {
+      if (rows.has(endpoint.seq)) continue;
       rows.set(endpoint.seq, { event: endpoint, selectSeq: event.seq });
     }
   }
