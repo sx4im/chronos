@@ -8,7 +8,7 @@
 // ban is untouched. `CHRONOS_DIR` points sweep's capsule writes at that same dir
 // so tests don't pollute the repo's `.chronos/`.
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -201,11 +201,31 @@ describe("chronos trace", () => {
 });
 
 describe("chronos open", () => {
+  beforeEach(() => {
+    const dist = join(dir, "inspector-dist");
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, "index.html"), "<!doctype html><title>chronos</title>");
+    vi.stubEnv("CHRONOS_INSPECTOR_DIST", dist);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("validates the capsule and points at the inspector (no serve)", async () => {
     const r = await openCommand(capsulePath);
     expect(r.exitCode).toBe(0);
-    expect(r.message).toContain("inspector");
+    expect(r.message).toContain("inspector found at");
     expect(r.message).toContain(capsulePath);
+    expect(r.server).toBeUndefined();
+  });
+
+  it("validates a recording before the Inspector is built", async () => {
+    vi.stubEnv("CHRONOS_INSPECTOR_DIST", join(dir, "unbuilt"));
+    const r = await openCommand(capsulePath);
+    expect(r.exitCode).toBe(0);
+    expect(r.message).toContain("Inspector assets are missing");
+    expect(r.message).toContain(capsulePath);
+    expect(r.server).toBeUndefined();
   });
 
   it("fails gracefully on a missing capsule (exit 2)", async () => {
@@ -215,21 +235,7 @@ describe("chronos open", () => {
   });
 
   it("serves the inspector and exposes the capsule at /capsule (serve: true)", async () => {
-    // Point the inspector dist at a tmp dir with a stub index.html so the command
-    // doesn't depend on a real build having run. We bind a live server, fetch both
-    // routes, then close it in finally so no socket leaks across tests.
-    const tmpDist = join(dir, "inspector-dist");
-    mkdirSync(tmpDist, { recursive: true });
-    writeFileSync(join(tmpDist, "index.html"), "<!doctype html><title>chronos</title>");
-    const prev = process.env.CHRONOS_INSPECTOR_DIST;
-    process.env.CHRONOS_INSPECTOR_DIST = tmpDist;
-    let r: Awaited<ReturnType<typeof openCommand>>;
-    try {
-      r = await openCommand(capsulePath, { serve: true });
-    } finally {
-      if (prev === undefined) delete process.env.CHRONOS_INSPECTOR_DIST;
-      else process.env.CHRONOS_INSPECTOR_DIST = prev;
-    }
+    const r = await openCommand(capsulePath, { serve: true });
     try {
       expect(r.exitCode).toBe(0);
       expect(r.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?capsule=%2Fcapsule$/);

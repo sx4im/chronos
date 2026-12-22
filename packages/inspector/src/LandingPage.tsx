@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type JSX, type ReactNode } from "react";
 import { CHRONOS_VERSION } from "./version.js";
 import { ThemeSelect } from "./ThemeSelect.js";
 import { ChronosLogo } from "./ChronosLogo.js";

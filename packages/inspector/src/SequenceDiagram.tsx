@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type JSX } from "react";
 import { describeEvent } from "./capsule.js";
 import { timeLabel, useChart, type ChartProps } from "./chart.js";
 import { KIND_STYLE } from "./colors.js";

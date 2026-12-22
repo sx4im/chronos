@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { MAX_EXPORT_ROWS, mermaidMarkdown } from "./mermaid.js";
 import type { MessageFlow } from "./messages.js";
 import type { SequenceRow } from "./sequence.js";

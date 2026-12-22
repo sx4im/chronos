@@ -1,5 +1,5 @@
 // Professional clean SVG vector icons for Chronos Landing Page.
-import type { SVGProps } from "react";
+import type { JSX, SVGProps } from "react";
 
 export function ClockIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   return (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import { DEMO_CAPSULE } from "./demoCapsule.js";
 import { loadCapsule, type CapsuleSource } from "./loadCapsule.js";
 import { LandingPage } from "./LandingPage.js";

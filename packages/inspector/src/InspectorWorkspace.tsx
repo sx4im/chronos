@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { eventKindCounts, findViolation, highlightSeqs, type ParsedCapsule } from "./capsule.js";
 import { pairMessages } from "./messages.js";
 import { KIND_ORDER, KIND_STYLE } from "./colors.js";

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState, type JSX } from "react";
 
 type Theme = "system" | "light" | "dark";
 const THEME_KEY = "chronos-inspector-theme";

@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { ArrowRightIcon } from "./Icons.js";
 import { describeEvent } from "./capsule.js";
 import { KIND_STYLE } from "./colors.js";

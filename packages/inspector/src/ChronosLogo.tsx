@@ -1,5 +1,5 @@
 // Exact Chronos Layered Sphere Graphic Logo (from design specification).
-import type { SVGProps } from "react";
+import type { JSX, SVGProps } from "react";
 
 export function ChronosLogo({ size = 40, className = "" }: { size?: number; className?: string } & SVGProps<SVGSVGElement>): JSX.Element {
   return (
