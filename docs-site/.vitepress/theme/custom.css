@@ -77,6 +77,11 @@ body {
   border-radius: 3px;
 }
 
+/* VitePress already highlights the whole search bar on focus. */
+.search-bar:focus-within #localsearch-input:focus-visible {
+  outline: none;
+}
+
 a {
   text-underline-offset: 0.22em;
 }
