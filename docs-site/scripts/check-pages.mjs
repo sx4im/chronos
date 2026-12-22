@@ -63,6 +63,10 @@ for (const url of urls) {
   );
 }
 
+// The deprecation notices on all four legacy npm packages link here.
+const quickstart = await read("guide/quickstart.html");
+assert.match(quickstart, /id="upgrading-from-0-3"/);
+assert.ok(quickstart.includes('href="https://www.npmjs.com/package/@sx4im/chronos"'));
 assert.match(await read("404.html"), /name="robots" content="noindex"/);
 console.log(
   "Verified metadata and initial navigation labels on",

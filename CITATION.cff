@@ -4,7 +4,7 @@ authors:
   - family-names: "Shafique"
     given-names: "Saim"
 title: "Chronos: Deterministic Simulation Testing (DST) Framework for TypeScript & Node.js"
-version: 0.4.0
+version: 0.4.1
 date-released: 2026-12-22
 url: "https://docs-site-chronos.vercel.app/"
 repository-code: "https://github.com/sx4im/chronos"

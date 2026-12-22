@@ -1,6 +1,6 @@
 # Known limits and follow-up work
 
-The [issue tracker](https://github.com/sx4im/chronos/issues) holds the live backlog. Check the linked code and release notes when evaluating older issues.
+The [issue tracker](https://github.com/sx4im/chronos/issues) records proposals and past reports. Check the linked code and release notes when evaluating older issues.
 
 ## Correctness boundaries
 

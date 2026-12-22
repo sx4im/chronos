@@ -9,10 +9,10 @@
 
 ## Try it
 
-Use a current Node.js LTS release. Chronos 0.4 ships **one package**, `@sx4im/chronos`, with the simulator, fault network, CLI, trace Inspector, Vitest adapter and local MCP server.
+Use a current Node.js LTS release. Chronos ships **one npm package**, [`@sx4im/chronos`](https://www.npmjs.com/package/@sx4im/chronos), with the simulator, fault network, CLI, trace Inspector, Vitest adapter and local MCP server.
 
 ```sh
-npm install -D https://github.com/sx4im/chronos/releases/download/v0.4.0/sx4im-chronos-0.4.0.tgz vitest@4
+npm install -D @sx4im/chronos vitest@4
 npx chronos demo
 ```
 
@@ -108,10 +108,12 @@ The [read-only MCP server](https://docs-site-chronos.vercel.app/guide/agents) gi
 
 ## Upgrading from 0.3
 
-Replace the split imports with `@sx4im/chronos`, `@sx4im/chronos/vitest` and the [other entry points](https://docs-site-chronos.vercel.app/guide/quickstart#upgrading-from-0-3). Remove the old CLI when switching. Keep the original version and lockfile for old replays. The [changelog](CHANGELOG.md) explains changes that can affect traces.
+The four split packages are deprecated and remain available for old replays. Keep the original code and lockfile for those recordings. Follow the [migration guide](https://docs-site-chronos.vercel.app/guide/quickstart#upgrading-from-0-3) to replace the packages and update imports. The [changelog](CHANGELOG.md) explains changes that can affect traces.
 
 ## Project
 
-[Documentation](https://docs-site-chronos.vercel.app/) · [Original walkthrough](https://www.youtube.com/watch?v=7d9_jUrygKM) · [Contributing](CONTRIBUTING.md) · [Good first issues](GOOD_FIRST_ISSUES.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Contributors](https://github.com/sx4im/chronos/graphs/contributors)
+For a reproducible setup, pin `@sx4im/chronos@0.4.1` and keep your lockfile. [Release 0.4.1](https://github.com/sx4im/chronos/releases/tag/v0.4.1) includes the package archive, checksums and the sample failure. If this repository is archived, you can still read the [guides](docs-site/guide) and [API reference](docs-site/api/index.md), run the Inspector locally and maintain a fork.
+
+[Documentation](https://docs-site-chronos.vercel.app/) · [Original walkthrough](https://www.youtube.com/watch?v=7d9_jUrygKM) · [Build and test a fork](CONTRIBUTING.md) · [Example ideas](GOOD_FIRST_ISSUES.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Contributors](https://github.com/sx4im/chronos/graphs/contributors)
 
 [MIT](LICENSE) © Saim Shafique

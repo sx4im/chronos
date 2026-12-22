@@ -7,6 +7,8 @@ description: Run a deterministic Node.js demo, sweep seeds, replay failures, com
 
 [Install Chronos](/guide/quickstart#install) in the project first. Use `npx chronos --help` or `pnpm exec chronos --help` to run its local binary. Running `npx chronos` without an installation can resolve an unrelated npm project.
 
+Add `--help` or `-h` to any command to show the reference without running it. For example, `npx chronos sweep --help` leaves the scenario untouched.
+
 ## Demo and Inspector
 
 ```sh
@@ -52,7 +54,7 @@ npx chronos export retry-42.json -f csv -o trace.csv
 
 Stats pairs identical message summaries in send order. Two different payloads can share a summary, so latency and duplicate counts are estimates. Messages still in flight when a run stops early appear as pending. A retry is a new send, distinct from a network duplicate.
 
-Export prints to stdout without `-o`. Choose a separate output file. An existing regular report can be replaced. The CLI rejects links and attempts to overwrite the input capsule.
+Without `-o`, export writes beside the input capsule. For `retry-42.json` it creates `retry-42.export.md` by default or `retry-42.export.csv` with `-f csv`. Use `-o` to choose a different path. An existing regular report can be replaced. The CLI rejects links and attempts to overwrite the input capsule.
 
 ## Check and doctor
 

@@ -2,6 +2,8 @@
 
 Report suspected security issues through [GitHub’s private reporting form](https://github.com/sx4im/chronos/security/advisories/new). Include the affected version, operating system, impact and a minimal example with sensitive data removed. Keep vulnerability details out of public issues.
 
+If this repository is archived, do not count on upstream fixes. Follow the private reporting process of the maintained fork you use. Review its dependencies and security updates before adopting it.
+
 ## Trust boundaries
 
 Chronos runs in developer workspaces and CI. A capsule is data. A scenario module is a program that runs with the privileges of the current Node.js process. Read code and dependencies before using `sweep`, `shrink` or `replay` with a scenario. Global simulation guards do not sandbox code or prevent filesystem or network access.

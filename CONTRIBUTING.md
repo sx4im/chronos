@@ -2,6 +2,8 @@
 
 Start with [a small task](GOOD_FIRST_ISSUES.md), the [examples](examples) or a reproducible bug. Read our [code of conduct](CODE_OF_CONDUCT.md). Use the [private reporting process](SECURITY.md) for security issues.
 
+If GitHub marks this repository as archived, use a fork for changes, issues and pull requests. To reproduce an older release, check out its tag and use its lockfiles.
+
 ## Local setup
 
 Use Node.js 24 LTS for development and the pnpm version pinned in [package.json](package.json). The docs site has a separate npm lockfile.
@@ -27,7 +29,7 @@ Every simulation gets one virtual clock and one seeded random stream. A repeated
 | Wait or schedule | `env.sleep(ms)` or `env.setTimeout(fn, ms)` |
 | Communicate | `env.net` |
 
-Keep real time, files, sockets, threads and other random sources out of simulated paths. Preserve the single native microtask barrier and the scheduler’s `(time, seq)` ordering. Read [architecture `2.3](docs/architecture.md) before changing async execution. If the determinism guard fails or flakes, fix it first.
+Keep real time, files, sockets, threads and other random sources out of simulated paths. Preserve the single native microtask barrier and the scheduler’s `(time, seq)` ordering. Read [section 2.3 of the architecture guide](docs/architecture.md) before changing async execution. If the determinism guard fails or flakes, fix it first.
 
 Keep core free of runtime dependencies. Maintain strict TypeScript and small, focused files. Add a regression test and a minimal, sanitized capsule fixture for bugs that produce a trace. Use [the test strategy](docs/testing-strategy.md) for background.
 

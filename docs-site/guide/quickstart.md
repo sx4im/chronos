@@ -11,11 +11,11 @@ A client gives the store 15 ms to confirm an order. If the receipt is late, the 
 
 ## Install
 
-Chronos 0.4 ships the simulator, fault network, Vitest adapter, CLI, Inspector and MCP server in one package, `@sx4im/chronos`. Install the [release artifact](https://github.com/sx4im/chronos/releases/tag/v0.4.0) in an empty Node.js project. Use a current Node.js LTS release and an ESM test file.
+The simulator, fault network, Vitest adapter, CLI, Inspector and MCP server ship in one npm package, [`@sx4im/chronos`](https://www.npmjs.com/package/@sx4im/chronos). Start in an empty directory using a current Node.js LTS release.
 
 ```sh
 npm init -y
-npm install -D https://github.com/sx4im/chronos/releases/download/v0.4.0/sx4im-chronos-0.4.0.tgz vitest@4
+npm install -D @sx4im/chronos vitest@4
 npx chronos demo
 ```
 
@@ -107,7 +107,16 @@ Run the same test again. Then replace `seeds: [42n]` with `seeds: 1000` and reru
 
 ## Upgrading from 0.3
 
-Use the 0.4 package consistently in a simulation. Mixing two installations can give you separate invariant contexts or error classes.
+The four split packages are deprecated. They remain installable for historical replays. Keep a copy of the old code and lockfile before migrating.
+
+In the project you want to upgrade, replace the old dependencies together so only one package owns the `chronos` executable.
+
+```sh
+npm uninstall @sx4im/chronos-core @sx4im/chronos-net @sx4im/chronos-vitest @sx4im/chronos-cli
+npm install -D @sx4im/chronos
+```
+
+Keep your compatible Vitest installation if you use the adapter. Change every import in a simulation so the invariant context and error classes come from the same installation.
 
 | Previous import | Unified import |
 | --- | --- |
@@ -117,5 +126,6 @@ Use the 0.4 package consistently in a simulation. Mixing two installations can g
 | `@sx4im/chronos-net` | `@sx4im/chronos/net` or `@sx4im/chronos` |
 | `@sx4im/chronos-vitest` | `@sx4im/chronos/vitest` |
 | `@sx4im/chronos-vitest/engine` | `@sx4im/chronos/engine` |
+| `@sx4im/chronos-cli` | `npx chronos` from the installed package |
 
-The executable remains `chronos`. Remove the old CLI from the project when switching so only one package owns that executable. Keep old lockfiles for historical replays. Version 0.4 runs chaos and safety checks during `settle()`, validates malformed settings earlier and requires `uuid()` on custom `SimEnv` implementations.
+Run `npx chronos demo` and your test suite. Version 0.4 runs chaos and safety checks during `settle()`, validates malformed settings earlier and requires `uuid()` on custom `SimEnv` implementations. Review changes in delivery order before replacing recorded fixtures.

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+### Fixed
+
+- TypeScript 7 can check the Vitest adapter and replay engine without loading global Node types. The package test checks declarations with ambient types disabled.
+- Passing `--help` or `-h` to a subcommand shows the command reference before reading files or running a scenario.
+
+### Changed
+
+- Install `@sx4im/chronos` directly from npm. The four deprecated split packages remain available for historical replays. The [migration guide](docs-site/guide/quickstart.md#upgrading-from-03) shows how to replace them.
+- Updated the bundled Inspector to React 19.3.1. The simulation algorithms and trace format are unchanged from 0.4.0.
+
 ## [0.4.0] - 2026-12-22
 
 ### Distribution

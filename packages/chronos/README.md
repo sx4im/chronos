@@ -6,10 +6,10 @@ Deterministic simulation testing for TypeScript and Node.js. Run a distributed s
 
 ## Get started
 
-Use Node.js 20 or later with ESM. Choose a supported Node.js LTS release for new projects.
+Use Node.js 20 or later with ESM. Choose a supported Node.js LTS release for new projects. Install just `@sx4im/chronos` for the CLI, simulator, Inspector or MCP server. The Vitest adapter uses your project's Vitest installation.
 
 ```sh
-npm install -D https://github.com/sx4im/chronos/releases/download/v0.4.0/sx4im-chronos-0.4.0.tgz vitest@4
+npm install -D @sx4im/chronos vitest@4
 npx chronos demo
 npx chronos demo --open
 ```
