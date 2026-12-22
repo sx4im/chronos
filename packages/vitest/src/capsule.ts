@@ -271,7 +271,11 @@ export async function writeCapsule(
 }
 
 export async function readCapsule(path: string): Promise<FailureCapsule> {
-  const data = await readCapsuleFile(path);
+  return parseCapsule(await readCapsuleFile(path));
+}
+
+/** Parse text that a caller has already read within its own byte budget. */
+export function parseCapsule(data: string): FailureCapsule {
   let obj: unknown;
   try {
     obj = JSON.parse(data, reviveSafely);

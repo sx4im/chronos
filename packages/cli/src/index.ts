@@ -40,6 +40,8 @@ export interface RunResult {
   /** `chronos open` only: the caller must keep the process alive while this
    *  server runs (and stop it on SIGINT/SIGTERM). */
   server?: Server;
+  /** Only the executable may take ownership of the protocol streams. */
+  mcp?: { directory?: string };
 }
 
 /** Pure-ish dispatcher: argv tail → outcome. Never exits the process. */
@@ -55,8 +57,15 @@ export async function runCommand(
   }
 
   const json = rest.includes("--json");
+  const supportsJson = ["stats", "replay", "sweep"].includes(cmd);
+  const usageError = (message: string): RunResult => {
+    if (json && supportsJson) {
+      return { out: JSON.stringify({ error: safeText(message) }) + "\n", code: 2 };
+    }
+    return { err: `\n${C.badgeRose(" ERROR ")} ${C.rose(message)}\n\n` + buildHelpText(), code: 2 };
+  };
   if (json) {
-    if (!["stats", "replay", "sweep"].includes(cmd)) {
+    if (!supportsJson) {
       return usageError("--json is only available for stats, replay and sweep");
     }
     rest = rest.filter((arg) => arg !== "--json");
@@ -67,6 +76,13 @@ export async function runCommand(
   });
 
   switch (cmd) {
+    case "mcp": {
+      if (rest.length === 0) return { mcp: {} };
+      if (rest.length !== 2 || rest[0] !== "--dir" || !rest[1] || rest[1].startsWith("-")) {
+        return usageError("mcp accepts only --dir <capsule-directory>");
+      }
+      return { mcp: { directory: rest[1] } };
+    }
     case "demo": {
       if (rest.length && (rest.length !== 1 || rest[0] !== "--open")) {
         return usageError("demo accepts only --open");
@@ -97,7 +113,8 @@ export async function runCommand(
       return { out: r.lines.map((l) => l + "\n").join(""), code: r.exitCode };
     }
     case "sweep": {
-      const [scenario, ...args] = rest;
+      const failOnViolation = rest.includes("--fail-on-violation");
+      const [scenario, ...args] = rest.filter((arg) => arg !== "--fail-on-violation");
       if (!scenario) return usageError("sweep requires a <scenario> module path");
       const separate = args[0] === "--seeds";
       if (args.length > (separate ? 2 : 1) || (separate && !args[1])) {
@@ -119,15 +136,16 @@ export async function runCommand(
       }
       const r = await sweepCommand(scenario, seeds);
       if (r.exitCode === 2) return report(r);
+      const code = failOnViolation && r.violating.length > 0 ? 1 : r.exitCode;
       if (json) {
         const out = JSON.stringify({
           runs: r.runs, violating: r.violating.map(String), timedOut: r.timedOut.map(String),
           livenessSkipped: r.livenessSkipped.map(String), firstCapsulePath: r.firstCapsulePath ?? null,
         }, null, 2);
-        return { out: out + "\n", code: r.exitCode };
+        return { out: out + "\n", code };
       }
       const violating = r.violating.map((s) => `  violating seed: ${s}\n`).join("");
-      return { out: r.message + "\n" + violating, code: r.exitCode };
+      return { out: r.message + "\n" + violating, code };
     }
     case "shrink": {
       const [capsule, scenario] = rest;
@@ -201,14 +219,14 @@ export async function runCommand(
   }
 }
 
-/** An argument error: message on stderr followed by the command reference. */
-function usageError(msg: string): RunResult {
-  return { err: `\n${C.badgeRose(" ERROR ")} ${C.rose(msg)}\n\n` + buildHelpText(), code: 2 };
-}
-
 async function main(): Promise<void> {
   const [, , cmd, ...rest] = process.argv;
   const r = await runCommand(cmd, rest);
+  if (r.mcp) {
+    // Reserve stdout for the protocol, and avoid loading the SDK on other commands.
+    const { serveMcp } = await import("./mcp/server.js");
+    return serveMcp(r.mcp.directory);
+  }
   if (r.out !== undefined) process.stdout.write(r.out);
   if (r.err !== undefined) process.stderr.write(r.err);
   if (r.code !== undefined) process.exitCode = r.code;

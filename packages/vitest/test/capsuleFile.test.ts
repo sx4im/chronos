@@ -15,12 +15,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   InvalidCapsule,
+  parseCapsule,
+  readBoundedFile,
   readCapsule,
   runSimTest,
   shrinkCapsule,
   writeCapsuleTo,
 } from "../src/engine.js";
-import { readBoundedFile } from "../src/capsuleFile.js";
 import { expectInvariant } from "../src/expectInvariant.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/flush-9.json", import.meta.url));
@@ -34,6 +35,19 @@ afterEach(() => {
 });
 
 describe("capsule file limits", () => {
+  it("validates descriptor limits and untrusted text before returning a capsule", async () => {
+    const handle = await open(fixture);
+    try {
+      for (const limit of [-1, NaN, Infinity, 0.5]) {
+        await expect(readBoundedFile(handle, limit)).rejects.toThrow(InvalidCapsule);
+      }
+      expect(parseCapsule(await readBoundedFile(handle, 4096))).toEqual(await readCapsule(fixture));
+      expect(() => parseCapsule('{"__proto__":{}}')).toThrow(InvalidCapsule);
+    } finally {
+      await handle.close();
+    }
+  });
+
   it("accepts an exact byte limit and split UTF-8 code points", async () => {
     const path = join(dir, "utf8.json");
     const data = " ".repeat(65_534) + "🌱";

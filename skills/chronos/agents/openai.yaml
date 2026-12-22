@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chronos"
+  short_description: "Reproduce race conditions with deterministic Node.js tests"
+  default_prompt: "Use $chronos to reproduce a retry race in my TypeScript service and test the fix."

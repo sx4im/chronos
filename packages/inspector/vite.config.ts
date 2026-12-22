@@ -41,6 +41,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    license: { fileName: "THIRD-PARTY-LICENSES.txt" },
     // Source maps are published alongside the bundle on the hosted Inspector,
     // which hands anyone the full unminified source tree and any comment or
     // path in it. Keep them for local debugging (`vite build` during dev, or an

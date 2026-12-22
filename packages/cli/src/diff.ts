@@ -7,6 +7,7 @@ import { safeText } from "./sanitize.js";
 export interface DiffResult {
   exitCode: 0 | 1 | 2;
   message: string;
+  firstDifference?: number;
 }
 
 function field(value: unknown): string {
@@ -32,7 +33,7 @@ export function compareEvents(a: TraceEvent[], b: TraceEvent[]): DiffResult {
         }
       }
     }
-    return { exitCode: 1, message: lines.join("\n") };
+    return { exitCode: 1, firstDifference: i, message: lines.join("\n") };
   }
   return { exitCode: 0, message: `✔ Trace events are identical (${a.length} events compared)` };
 }

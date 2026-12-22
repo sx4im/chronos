@@ -1,7 +1,8 @@
 {
   "name": "@sx4im/chronos-cli",
   "description": "Chronos CLI: replay, trace, sweep, shrink, open, explain. Distributed-systems DST on a single thread.",
-  "version": "0.3.0",
+  "version": "0.4.0",
+  "private": true,
   "type": "module",
   "keywords": [
     "chronos",
@@ -14,12 +15,13 @@
   "author": "sx4im <msaimshafique4664@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sx4im/chronos.git"
+    "url": "git+https://github.com/sx4im/chronos.git",
+    "directory": "packages/cli"
   },
   "bugs": {
     "url": "https://github.com/sx4im/chronos/issues"
   },
-  "homepage": "https://github.com/sx4im/chronos#readme",
+  "homepage": "https://docs-site-chronos.vercel.app/guide/cli",
   "license": "MIT",
   "main": "./dist/index.js",
   "bin": {
@@ -36,18 +38,18 @@
   "files": [
     "dist"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "build": "tsup src/index.ts --format esm --clean && node scripts/bundle-inspector.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@sx4im/chronos-core": "workspace:*",
-    "@sx4im/chronos-vitest": "workspace:*"
+    "@sx4im/chronos-vitest": "workspace:*",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.2.0"
   },
   "devDependencies": {
-    "@sx4im/chronos-inspector": "workspace:*"
+    "@sx4im/chronos-inspector": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0"
   }
 }

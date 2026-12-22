@@ -28,6 +28,9 @@ function tooLarge(limit: number): InvalidCapsule {
 /** Use the same descriptor for metadata and bytes. Read one extra byte at the
  * limit so an exact-size file succeeds and growth during the read is bounded. */
 export async function readBoundedFile(file: FileHandle, limit: number): Promise<string> {
+  if (!Number.isSafeInteger(limit) || limit < 0) {
+    throw new InvalidCapsule("capsule byte limit must be a non-negative safe integer");
+  }
   const info = await file.stat();
   if (!info.isFile()) throw new InvalidCapsule("capsule must be a regular file");
   if (info.size > limit) throw tooLarge(limit);

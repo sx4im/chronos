@@ -25,6 +25,29 @@ describe("sanitizeSummary — credential redaction", () => {
     expect(sanitizeSummary(once)).toBe(once);
   });
 
+  it("redacts the entire credential in plain or quoted authorization headers", () => {
+    for (const value of [
+      "Authorization: Bearer private-value",
+      "authorization=bAsIc private-value",
+      "AUTH: BEA\x1b[31mRER private-value",
+      '{"Authorization":"Bearer private-value"}',
+      '{"password":"with \\"quotes\\" private-value"}',
+      "token=[REDACTED]private-value",
+    ]) {
+      const result = sanitizeSummary(value);
+      expect(result).not.toContain("private-value");
+      expect(result).toContain("[REDACTED]");
+      expect(sanitizeSummary(result)).toBe(result);
+    }
+  });
+
+  it("redacts before truncating values that cross the preview boundary", () => {
+    const nearEnd = "x".repeat(500) + " eyJh123456789.eyJp123456789.sig";
+    const result = sanitizeSummary(nearEnd);
+    expect(result).not.toContain("eyJh");
+    expect(result.length).toBeLessThanOrEqual(513);
+  });
+
   it("leaves ordinary prose alone", () => {
     expect(sanitizeSummary("node-0 sent increment to node-1")).toBe(
       "node-0 sent increment to node-1",

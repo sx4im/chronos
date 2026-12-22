@@ -16,4 +16,4 @@ export async function inspectorDist(): Promise<string | undefined> {
 }
 
 export const missingInspector =
-  "Inspector assets are missing. Reinstall @sx4im/chronos-cli or set CHRONOS_INSPECTOR_DIST to a built Inspector directory.";
+  "Inspector assets are missing. Reinstall @sx4im/chronos or set CHRONOS_INSPECTOR_DIST to a built Inspector directory.";

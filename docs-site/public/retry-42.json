@@ -1,5 +1,5 @@
 {
-  "chronosVersion": "0.3.0",
+  "chronosVersion": "0.4.0",
   "seed": "42",
   "nodes": [
     "client",

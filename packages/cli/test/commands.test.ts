@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,8 @@ import type { Trace, TraceEvent } from "@sx4im/chronos-core";
 import { runCommand } from "../src/index.js";
 import { compareEvents, diffCommand } from "../src/diff.js";
 import { traceMetrics } from "../src/metrics.js";
+import { resolveCapsulePath, resolveScenarioPath } from "../src/util.js";
+import { testLink } from "./testLink.js";
 
 const dir = mkdtempSync(join(tmpdir(), "chronos-commands-"));
 const scenario = join(__dirname, "fixtures", "counterScenario.ts");
@@ -25,6 +27,16 @@ beforeAll(async () => {
 afterAll(() => {
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe("MCP arguments", () => {
+  it("requires an explicit directory before exposing files", async () => {
+    expect(await runCommand("mcp", [])).toEqual({ mcp: {} });
+    expect(await runCommand("mcp", ["--dir", dir])).toEqual({ mcp: { directory: dir } });
+    for (const args of [["--dir"], [dir], ["--dir", ""], ["--dir", "--open"], ["--dir", dir, "x"]]) {
+      expect((await runCommand("mcp", args)).code).toBe(2);
+    }
+  });
 });
 
 describe("demo", () => {
@@ -53,6 +65,35 @@ describe("demo", () => {
 });
 
 describe("CI output", () => {
+  it("can fail a CI sweep on a violation without changing survey mode", async () => {
+    for (const flags of [[], ["--json"]]) {
+      const result = await runCommand("sweep", [scenario, "2", "--fail-on-violation", ...flags]);
+      expect(result.code).toBe(1);
+      if (flags.length) expect(JSON.parse(result.out!).violating).toContain("0");
+      const clean = await runCommand("sweep", [other, "2", "--fail-on-violation", ...flags]);
+      expect(clean.code).toBe(0);
+    }
+  });
+
+  it("keeps permissions to read capsules separate from executing outside scenarios", () => {
+    const file = join(tmpdir(), "outside-project.mjs");
+    const previous = process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES;
+    const trusted = process.env.CHRONOS_ALLOW_OUTSIDE_SCENARIOS;
+    try {
+      process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES = "1";
+      delete process.env.CHRONOS_ALLOW_OUTSIDE_SCENARIOS;
+      expect(resolveCapsulePath(file)).toBeTruthy();
+      expect(() => resolveScenarioPath(file)).toThrow(/CHRONOS_ALLOW_OUTSIDE_SCENARIOS/);
+      process.env.CHRONOS_ALLOW_OUTSIDE_SCENARIOS = "1";
+      expect(resolveScenarioPath(file)).toBe(file);
+    } finally {
+      if (previous === undefined) delete process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES;
+      else process.env.CHRONOS_ALLOW_OUTSIDE_CAPSULES = previous;
+      if (trusted === undefined) delete process.env.CHRONOS_ALLOW_OUTSIDE_SCENARIOS;
+      else process.env.CHRONOS_ALLOW_OUTSIDE_SCENARIOS = trusted;
+    }
+  });
+
   it("outputs stats without the banner, including when colors are forced", async () => {
     vi.stubEnv("FORCE_COLOR", "1");
     const result = await runCommand("stats", [capsule, "--json"]);
@@ -73,6 +114,18 @@ describe("CI output", () => {
       expect(result.code).toBe(code);
       expect(JSON.parse(result.out!)).toMatchObject({ seed: "0", attempted, reproduced });
     }
+  });
+
+  it("keeps argument errors machine-readable for JSON consumers", async () => {
+    for (const cmd of ["stats", "replay", "sweep"]) {
+      const result = await runCommand(cmd, ["--json"]);
+      expect(result.code).toBe(2);
+      expect(result.err).toBeUndefined();
+      expect(JSON.parse(result.out!)).toEqual({ error: expect.stringContaining(cmd) });
+    }
+    const invalid = await runCommand("sweep", [scenario, "--seeds", "0", "--json"]);
+    expect(invalid.code).toBe(2);
+    expect(JSON.parse(invalid.out!).error).toContain("positive integer");
   });
 
   it("signals bad paths and invalid options", async () => {
@@ -97,6 +150,7 @@ describe("chronos diff", () => {
     expect(diff.exitCode).toBe(1);
     expect(diff.message).toContain("Event #0: A = send at 1 ms, B = send at 2 ms");
     expect(diff.message).toContain('summary: "x" → "y"');
+    expect(diff.firstDifference).toBe(0);
     expect(compareEvents([send], []).message).toContain("end of trace");
     expect(compareEvents([], [send]).exitCode).toBe(1);
   });
@@ -155,11 +209,14 @@ describe("static check", () => {
     }
   });
 
-  it("reports missing paths and refuses symlinks passed as direct input", async () => {
+  it("reports missing paths", async () => {
     const missing = join(dir, "missing.ts");
     expect((await runCommand("check", [missing])).code).toBe(2);
+  });
+
+  it("refuses symlinks passed as direct input", async (context) => {
     const link = join(dir, "link-source.ts");
-    symlinkSync(scenario, link);
+    testLink(context, scenario, link);
     expect((await runCommand("check", [link])).code).toBe(2);
   });
 });

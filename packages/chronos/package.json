@@ -1,0 +1,102 @@
+{
+  "name": "@sx4im/chronos",
+  "version": "0.4.0",
+  "description": "Deterministic simulation testing for Node.js and TypeScript. Reproduce race conditions with Vitest, a seeded network, trace inspector, CLI and local MCP server.",
+  "type": "module",
+  "keywords": [
+    "deterministic-simulation-testing",
+    "deterministic-testing",
+    "typescript",
+    "nodejs",
+    "javascript",
+    "vitest",
+    "distributed-systems",
+    "race-conditions",
+    "simulation",
+    "fault-injection",
+    "chaos-engineering",
+    "network-simulation",
+    "virtual-clock",
+    "replay",
+    "mcp-server",
+    "agent-skills"
+  ],
+  "license": "MIT",
+  "author": "Saim Shafique <msaimshafique4664@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sx4im/chronos.git",
+    "directory": "packages/chronos"
+  },
+  "bugs": {
+    "url": "https://github.com/sx4im/chronos/issues"
+  },
+  "homepage": "https://docs-site-chronos.vercel.app/",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js"
+    },
+    "./net": {
+      "types": "./dist/net.d.ts",
+      "import": "./dist/net.js"
+    },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "import": "./dist/vitest.js"
+    },
+    "./engine": {
+      "types": "./dist/engine.d.ts",
+      "import": "./dist/engine.js"
+    },
+    "./real": {
+      "types": "./dist/real.d.ts",
+      "import": "./dist/real.js"
+    },
+    "./trace": {
+      "types": "./dist/trace.d.ts",
+      "import": "./dist/trace.js"
+    }
+  },
+  "bin": {
+    "chronos": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup && node scripts/copy-assets.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.2.0"
+  },
+  "peerDependencies": {
+    "vitest": ">=2"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@sx4im/chronos-cli": "workspace:*",
+    "@sx4im/chronos-core": "workspace:*",
+    "@sx4im/chronos-net": "workspace:*",
+    "@sx4im/chronos-vitest": "workspace:*",
+    "@sx4im/chronos-inspector": "workspace:*",
+    "vitest": "^4.1.12"
+  }
+}

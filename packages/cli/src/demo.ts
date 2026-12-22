@@ -1,6 +1,6 @@
 import { Simulator } from "@sx4im/chronos-core";
 import {
-  buildCapsule, executeScenario, replayCapsule, type SimTestBody,
+  buildCapsule, executeScenario, replayCapsule, type FailureCapsule, type SimTestBody,
 } from "@sx4im/chronos-vitest/engine";
 import { openSnapshot, type OpenResult } from "./open.js";
 
@@ -25,8 +25,8 @@ export const retryOrder: SimTestBody = (sim) => {
   sim.addInvariant({ name: "one order per request", kind: "safety", check: () => orders <= 1 });
 };
 
-/** Demonstrate replay without importing a scenario, writing files or making requests. */
-export async function demoCommand(open = false): Promise<OpenResult> {
+/** A local example shared by the CLI and the read-only MCP server. */
+export async function retryCapsule(): Promise<FailureCapsule> {
   const seed = 42n;
   const sim = new Simulator({
     seed,
@@ -34,8 +34,14 @@ export async function demoCommand(open = false): Promise<OpenResult> {
     network: { minLatency: 8, maxLatency: 12 },
   });
   const { violation } = await executeScenario(sim, retryOrder);
-  if (!violation) return { exitCode: 1, message: "Demo failed to trigger the retry bug." };
-  const capsule = buildCapsule(seed, sim, violation);
+  if (!violation) throw new Error("Demo failed to trigger the retry bug.");
+  return buildCapsule(seed, sim, violation);
+}
+
+/** Demonstrate replay without importing a scenario, writing files or making requests. */
+export async function demoCommand(open = false): Promise<OpenResult> {
+  const capsule = await retryCapsule();
+  const { seed } = capsule;
   const { reproduced, trace } = await replayCapsule(capsule, retryOrder);
   if (!reproduced) return { exitCode: 1, message: "Demo trace diverged on replay." };
 

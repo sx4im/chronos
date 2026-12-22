@@ -26,6 +26,7 @@ import { writeCapsule, readCapsule, validateCapsule, validateScenario, validateC
 import { resolveSeeds } from "./seeds.js";
 
 export { resolveSeeds, MAX_SWEEP_SEEDS } from "./seeds.js";
+export { readBoundedFile } from "./capsuleFile.js";
 
 // Re-export the JSON-serializable contract types so a subpath consumer
 // (`@sx4im/chronos-cli` via `@sx4im/chronos-vitest/engine`) can type a capsule/driver
@@ -37,6 +38,7 @@ export type { FailureCapsule, SimTestBody, SimTestOptions, ScenarioOutcome } fro
 // subpath lets the CLI bin read/build/write capsules without linking Vitest.
 export {
   readCapsule,
+  parseCapsule,
   buildCapsule,
   writeCapsule,
   writeCapsuleTo,

@@ -1,7 +1,8 @@
 {
   "name": "@sx4im/chronos-vitest",
   "description": "Vitest integration for Chronos: simTest, expectInvariant, replayTest, failure capsules, failure shrinking. Reproduce distributed-systems bugs from a single integer seed.",
-  "version": "0.3.0",
+  "version": "0.4.0",
+  "private": true,
   "type": "module",
   "keywords": [
     "chronos",
@@ -16,12 +17,13 @@
   "author": "sx4im <msaimshafique4664@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sx4im/chronos.git"
+    "url": "git+https://github.com/sx4im/chronos.git",
+    "directory": "packages/vitest"
   },
   "bugs": {
     "url": "https://github.com/sx4im/chronos/issues"
   },
-  "homepage": "https://github.com/sx4im/chronos#readme",
+  "homepage": "https://docs-site-chronos.vercel.app/guide/quickstart",
   "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -41,9 +43,6 @@
   "files": [
     "dist"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "build": "tsup src/index.ts src/engine.ts --format esm --dts --clean"
   },

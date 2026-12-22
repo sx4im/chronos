@@ -5,7 +5,7 @@ import { readCapsule, type FailureCapsule } from "@sx4im/chronos-vitest/engine";
 import type { TraceEvent } from "@sx4im/chronos-core";
 import { CHRONOS_VERSION } from "@sx4im/chronos-core";
 import { resolveCapsulePath, capsuleReadError } from "./util.js";
-import { safeText } from "./sanitize.js";
+import { safeText, sanitizeText } from "./sanitize.js";
 import { C, drawBox, selectPrompt, inputPrompt, secretPrompt, renderTopBanner } from "./ui.js";
 
 export interface ExplainResult {
@@ -58,13 +58,18 @@ export const PROVIDERS: ProviderDefinition[] = [
 ];
 
 export function sanitizeSummary(summary: string): string {
-  // Strip terminal controls first so escape sequences inside a token cannot bypass redaction.
-  return safeText(summary)
+  // Best effort for common credentials, not a guarantee of anonymity. Strip
+  // controls before matching, but truncate only after seeing complete values.
+  const clean = sanitizeText(summary)
     .replace(/eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?…?/g, "[REDACTED_JWT]")
     .replace(
-      /(bearer\s+|(?:token|key|secret|password|passwd|pwd|auth|authorization)(?:["']?\s*[=:]\s*))(?!["']?\[REDACTED)("[^"]*"?|'[^']*'?|[^\s,;"'}]+)/gi,
-      "$1[REDACTED]",
+      // Consume the scheme AND the credential in "Authorization: Bearer value".
+      // Quoted JSON strings can include escaped quotes or end mid-value in a trace.
+      /(bearer\s+|(?:token|key|secret|password|passwd|pwd|auth|authorization)["']?\s*[=:]\s*)(?:(?:bearer|basic)\s+)?("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|[^\s,;"'}]+)/gi,
+      (match, prefix: string, value: string) =>
+        /^["']?\[REDACTED(?:_JWT)?\]["']?$/.test(value) ? match : prefix + "[REDACTED]",
     );
+  return safeText(clean);
 }
 
 function assertUsableEndpoint(baseUrl: string): URL {
